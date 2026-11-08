@@ -440,7 +440,7 @@ export function generateLABPDFBlob(
 
   doc.setFont('times', 'normal');
   doc.text('1', (sumCols[0] + sumCols[1]) / 2, y + 5.5, { align: 'center' });
-  doc.text(`01 ${lab.bulan} ${lab.tahun}`, sumCols[1] + 3, y + 5.5);
+  doc.text(`${lab.bulan} ${lab.tahun}`, sumCols[1] + 3, y + 5.5);
   doc.text(formatCurrency(grandTotalMasuk, true), sumCols[3] - 3, y + 5.5, { align: 'right' });
   doc.text(formatCurrency(lab.totalKeluar, true), sumCols[4] - 3, y + 5.5, { align: 'right' });
   y += sumRowH + 8;
