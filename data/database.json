@@ -3,10 +3,61 @@
     "spreadsheetName": "Database Keuangan RQ Ulul Azmi (RAB & LAB)",
     "spreadsheetId": "",
     "webAppUrl": "",
-    "lastSyncedAt": "2026-11-07T15:40:34.199Z",
+    "lastSyncedAt": "2026-11-11T12:48:01.663Z",
     "autoSync": true
   },
-  "labList": [],
+  "labList": [
+    {
+      "id": "lab-1794067248110",
+      "bulan": "November",
+      "saldoAwal": 0,
+      "totalMasuk": 9453000,
+      "saldoAkhir": 4942000,
+      "bendaharaRQ": "HAMIDAH FAUZIYAH",
+      "totalKeluar": 4511000,
+      "hasLink": true,
+      "tanggal": "2026-11-30",
+      "kota": "Kibang Budi Jaya",
+      "tahun": 2026,
+      "createdAt": "2026-11-07T16:00:48.110Z",
+      "trxCount": 14,
+      "nomor": "001/YMU/RQ/XI/2026",
+      "ketuaRQ": "AL MUTAQIN"
+    }
+  ],
   "transaksiList": [],
-  "rabList": []
+  "rabList": [
+    {
+      "id": "rab-1794067236626",
+      "ketuaYayasan": "SURYADI",
+      "bendaharaRQ": "HAMIDAH FAUZIYAH",
+      "kota": "Kibang Budi Jaya",
+      "nomor": "001/YMU/RQ/XI/2026",
+      "hasLink": true,
+      "tahun": 2026,
+      "createdAt": "2026-11-07T16:00:36.626Z",
+      "tanggal": "2026-11-01",
+      "itemCount": 3,
+      "ketuaRQ": "AL MUTAQIN",
+      "items": [
+        {
+          "rincian": "Belanja Dapur ",
+          "id": "1",
+          "jumlah": 7230000
+        },
+        {
+          "jumlah": 511000,
+          "id": "1794067210748",
+          "rincian": "Tagihan listrik "
+        },
+        {
+          "rincian": "Operasional ",
+          "jumlah": 1712000,
+          "id": "1794067219915"
+        }
+      ],
+      "bulan": "November",
+      "total": 9453000
+    }
+  ]
 }

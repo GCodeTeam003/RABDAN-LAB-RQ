@@ -203,7 +203,7 @@ export async function updateExistingTransaksi(
 }
 
 /**
- * Persists a new LAB to Cloud Firestore and centralized server
+ * Persists a new or updated LAB to Cloud Firestore and centralized server
  */
 export async function persistLAB(
   lab: LABRecord
@@ -230,13 +230,22 @@ export async function persistLAB(
   }
 
   const local = getLocalData();
-  const updatedLab = [lab, ...local.labList];
+  const existingIdx = local.labList.findIndex((l) => l.id === lab.id);
+  const updatedLab = existingIdx >= 0
+    ? local.labList.map((l) => (l.id === lab.id ? lab : l))
+    : [lab, ...local.labList];
   saveLocalData(updatedLab, local.rabList, local.transaksiList);
   return { ok: true, syncedToSheets: false };
 }
 
+export async function updateExistingLAB(
+  lab: LABRecord
+): Promise<{ ok: boolean; syncedToSheets: boolean }> {
+  return persistLAB(lab);
+}
+
 /**
- * Persists a new RAB to Cloud Firestore and centralized server
+ * Persists a new or updated RAB to Cloud Firestore and centralized server
  */
 export async function persistRAB(
   rab: RABRecord
@@ -263,9 +272,18 @@ export async function persistRAB(
   }
 
   const local = getLocalData();
-  const updatedRab = [rab, ...local.rabList];
+  const existingIdx = local.rabList.findIndex((r) => r.id === rab.id);
+  const updatedRab = existingIdx >= 0
+    ? local.rabList.map((r) => (r.id === rab.id ? rab : r))
+    : [rab, ...local.rabList];
   saveLocalData(local.labList, updatedRab, local.transaksiList);
   return { ok: true, syncedToSheets: false };
+}
+
+export async function updateExistingRAB(
+  rab: RABRecord
+): Promise<{ ok: boolean; syncedToSheets: boolean }> {
+  return persistRAB(rab);
 }
 
 /**

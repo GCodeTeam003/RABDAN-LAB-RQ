@@ -8,6 +8,7 @@ import {
   calculateLABBalance,
   computeLABRecord,
   formatTanggalIndonesia,
+  formatTanggalSurat,
 } from './formatters';
 
 test('getRomanMonth converts month names and indices correctly', () => {
@@ -88,4 +89,16 @@ test('computeLABRecord updates totalMasuk, totalKeluar, saldoAkhir, and trxCount
   assert.equal(computed.totalKeluar, 500000);
   assert.equal(computed.saldoAkhir, 6000000);
   assert.equal(computed.trxCount, 2);
+});
+
+test('formatTanggalSurat combines city and formatted Indonesian date', () => {
+  assert.equal(
+    formatTanggalSurat('Kibang Budi Jaya', '2026-11-08'),
+    'Kibang Budi Jaya, 8 November 2026'
+  );
+  assert.equal(
+    formatTanggalSurat('Tulang Bawang Barat', '2025-01-01'),
+    'Tulang Bawang Barat, 1 Januari 2025'
+  );
+  assert.equal(formatTanggalSurat('', '2026-11-08'), 'Kibang Budi Jaya, 8 November 2026');
 });

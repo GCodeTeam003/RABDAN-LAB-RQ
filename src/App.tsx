@@ -10,6 +10,7 @@ import { SheetConfigModal } from './components/SheetConfigModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { UnauthorizedDomainModal } from './components/UnauthorizedDomainModal';
 import { EditTransaksiModal } from './components/EditTransaksiModal';
+import { EditTanggalSuratModal } from './components/EditTanggalSuratModal';
 import { FinancialSummaryBanner } from './components/FinancialSummaryBanner';
 import { LABRecord, RABRecord, TransaksiRecord } from './types';
 import { computeLABRecord } from './utils/formatters';
@@ -19,11 +20,14 @@ import {
   persistRAB,
   persistTransaksi,
   updateExistingTransaksi,
+  updateExistingLAB,
+  updateExistingRAB,
   deleteLocalTransaksi,
   deleteLocalLAB,
   deleteLocalRAB,
   clearAllData,
 } from './services/storage';
+import { generateLABPDFBlob, generateRABPDFBlob } from './services/pdfGenerator';
 import { initAuth, googleSignIn, logout } from './services/auth';
 import { appendRowToSheet, SHEET_ID_KEY, extractSpreadsheetId } from './services/sheets';
 import { subscribeToFirestoreData } from './services/firestoreService';
@@ -51,6 +55,10 @@ export default function App() {
   const [transaksiList, setTransaksiList] = useState<TransaksiRecord[]>([]);
   const [editingTrx, setEditingTrx] = useState<TransaksiRecord | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
+  const [editingTanggalSurat, setEditingTanggalSurat] = useState<{
+    type: 'LAB' | 'RAB';
+    item: LABRecord | RABRecord;
+  } | null>(null);
 
   // Toast Notification
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info'; show: boolean }>({
@@ -398,6 +406,45 @@ export default function App() {
     showToast('Transaksi berhasil diperbarui', 'success');
   };
 
+  const handleSaveEditTanggalSurat = async (
+    type: 'LAB' | 'RAB',
+    updatedItem: LABRecord | RABRecord,
+    openPdf?: boolean
+  ): Promise<{ pdfUrl?: string }> => {
+    let pdfUrl: string | undefined;
+
+    if (type === 'LAB') {
+      const updatedLAB = updatedItem as LABRecord;
+      const matchingTrx = transaksiList.filter((t) => t.idLAB === updatedLAB.id);
+      const computed = computeLABRecord(updatedLAB, matchingTrx);
+
+      setLabList((prev) => prev.map((l) => (l.id === computed.id ? computed : l)));
+      await updateExistingLAB(computed);
+      await loadSharedData(true);
+
+      const blobResult = generateLABPDFBlob(computed, matchingTrx);
+      pdfUrl = blobResult.url;
+      if (openPdf && blobResult.url) {
+        window.open(blobResult.url, '_blank');
+      }
+      showToast(`Tanggal surat LAB periode ${computed.bulan} ${computed.tahun} berhasil diperbarui!`, 'success');
+    } else {
+      const updatedRAB = updatedItem as RABRecord;
+      setRabList((prev) => prev.map((r) => (r.id === updatedRAB.id ? updatedRAB : r)));
+      await updateExistingRAB(updatedRAB);
+      await loadSharedData(true);
+
+      const blobResult = generateRABPDFBlob(updatedRAB);
+      pdfUrl = blobResult.url;
+      if (openPdf && blobResult.url) {
+        window.open(blobResult.url, '_blank');
+      }
+      showToast(`Tanggal surat RAB periode ${updatedRAB.bulan} ${updatedRAB.tahun} berhasil diperbarui!`, 'success');
+    }
+
+    return { pdfUrl };
+  };
+
   const handleResetDatabase = () => {
     setConfirmModal({
       isOpen: true,
@@ -505,6 +552,7 @@ export default function App() {
               onSubmitLAB={handleSubmitLAB}
               onNotify={showToast}
               onSwitchToTransaksi={() => setActiveTab('transaksi')}
+              onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
             />
           )}
 
@@ -513,6 +561,7 @@ export default function App() {
               rabList={rabList}
               onSubmitRAB={handleSubmitRAB}
               onNotify={showToast}
+              onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
             />
           )}
 
@@ -528,6 +577,8 @@ export default function App() {
               onRequestDeleteRAB={handleRequestDeleteRAB}
               onEditTransaksi={handleEditTransaksi}
               onRequestDeleteTransaksi={handleRequestDeleteTransaksi}
+              onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
+              onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
             />
           )}
         </main>
@@ -593,6 +644,14 @@ export default function App() {
         trx={editingTrx}
         labList={labList}
         onSave={handleSaveEditTransaksi}
+        onNotify={showToast}
+      />
+
+      <EditTanggalSuratModal
+        isOpen={!!editingTanggalSurat}
+        onClose={() => setEditingTanggalSurat(null)}
+        target={editingTanggalSurat}
+        onSave={handleSaveEditTanggalSurat}
         onNotify={showToast}
       />
 

@@ -2,18 +2,20 @@ import React, { useState, useEffect } from 'react';
 import { BULAN_NAMES, formatNomorSurat, formatRupiah, calculateRABTotal } from '../utils/formatters';
 import { RABRecord, RABItem } from '../types';
 import { generateRABPDFBlob } from '../services/pdfGenerator';
-import { Sparkles, Plus, Trash2, ExternalLink } from 'lucide-react';
+import { Sparkles, Plus, Trash2, ExternalLink, Calendar } from 'lucide-react';
 
 interface TabRABProps {
   rabList: RABRecord[];
   onSubmitRAB: (data: Omit<RABRecord, 'id' | 'hasLink'>) => Promise<RABRecord>;
   onNotify: (msg: string, type?: 'success' | 'error') => void;
+  onEditTanggalRAB?: (rab: RABRecord) => void;
 }
 
 export const TabRAB: React.FC<TabRABProps> = ({
   rabList,
   onSubmitRAB,
   onNotify,
+  onEditTanggalRAB,
 }) => {
   const now = new Date();
   const currentMonthName = BULAN_NAMES[now.getMonth()];
@@ -385,8 +387,8 @@ export const TabRAB: React.FC<TabRABProps> = ({
       {resultCard.show && (
         <div className="bg-white p-4 sm:p-5 rounded-2xl border-l-4 border-emerald-500 shadow-sm space-y-3">
           <h3 className="text-sm font-bold text-slate-800">✅ {resultCard.msg}</h3>
-          {resultCard.pdfUrl && (
-            <div className="pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {resultCard.pdfUrl && (
               <a
                 href={resultCard.pdfUrl}
                 target="_blank"
@@ -396,8 +398,18 @@ export const TabRAB: React.FC<TabRABProps> = ({
                 <ExternalLink className="w-4 h-4" />
                 <span>🔗 Buka Dokumen PDF RAB</span>
               </a>
-            </div>
-          )}
+            )}
+            {resultCard.rab && onEditTanggalRAB && (
+              <button
+                type="button"
+                onClick={() => onEditTanggalRAB(resultCard.rab!)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold rounded-lg shadow-xs transition-colors min-h-[42px] cursor-pointer"
+                title="Ubah tanggal surat yang tertera di PDF RAB"
+              >
+                <span>📅 Ubah Tanggal PDF</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

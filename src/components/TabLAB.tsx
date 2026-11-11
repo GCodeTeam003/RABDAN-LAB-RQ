@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { BULAN_NAMES, formatNomorSurat } from '../utils/formatters';
 import { LABRecord } from '../types';
 import { generateLABPDFBlob } from '../services/pdfGenerator';
-import { Sparkles, ExternalLink, FileText } from 'lucide-react';
+import { Sparkles, ExternalLink, FileText, Calendar } from 'lucide-react';
 
 interface TabLABProps {
   labList: LABRecord[];
   onSubmitLAB: (data: Omit<LABRecord, 'id' | 'totalMasuk' | 'totalKeluar' | 'saldoAkhir' | 'trxCount' | 'hasLink'>) => Promise<LABRecord>;
   onNotify: (msg: string, type?: 'success' | 'error') => void;
   onSwitchToTransaksi: () => void;
+  onEditTanggalLAB?: (lab: LABRecord) => void;
 }
 
 export const TabLAB: React.FC<TabLABProps> = ({
@@ -16,6 +17,7 @@ export const TabLAB: React.FC<TabLABProps> = ({
   onSubmitLAB,
   onNotify,
   onSwitchToTransaksi,
+  onEditTanggalLAB,
 }) => {
   const now = new Date();
   const currentMonthName = BULAN_NAMES[now.getMonth()];
@@ -241,6 +243,17 @@ export const TabLAB: React.FC<TabLABProps> = ({
                 <ExternalLink className="w-4 h-4" />
                 <span>🔗 Buka PDF LAB</span>
               </a>
+            )}
+            {resultCard.lab && onEditTanggalLAB && (
+              <button
+                type="button"
+                onClick={() => onEditTanggalLAB(resultCard.lab!)}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold rounded-lg shadow-2xs transition-colors min-h-[42px] cursor-pointer"
+                title="Ubah Tanggal Surat pada PDF LAB"
+              >
+                <Calendar className="w-4 h-4 text-amber-700" />
+                <span>📅 Ubah Tanggal PDF</span>
+              </button>
             )}
             <button
               type="button"

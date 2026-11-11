@@ -152,3 +152,13 @@ export function formatTanggalIndonesia(isoDateStr: string): string {
   }
   return isoDateStr;
 }
+
+/**
+ * Format city and ISO date string for official letter heading/signature:
+ * e.g. "Kibang Budi Jaya, 8 November 2026"
+ */
+export function formatTanggalSurat(kota: string, isoDateStr: string): string {
+  const city = (kota || 'Kibang Budi Jaya').trim();
+  const dateFormatted = formatTanggalIndonesia(isoDateStr);
+  return dateFormatted ? `${city}, ${dateFormatted}` : city;
+}

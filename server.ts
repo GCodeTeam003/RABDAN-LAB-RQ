@@ -362,18 +362,21 @@ app.post('/api/lab', async (req: Request, res: Response) => {
   }
 
   const db = readDb();
+  const existingIdx = lab.id ? db.labList.findIndex((l) => l.id === lab.id) : -1;
+  const existingLab = existingIdx >= 0 ? db.labList[existingIdx] : null;
+
   const newLAB = {
+    ...(existingLab || {}),
     ...lab,
     id: lab.id || 'lab-' + Date.now(),
-    totalMasuk: Number(lab.totalMasuk) || 0,
-    totalKeluar: Number(lab.totalKeluar) || 0,
-    saldoAkhir: Number(lab.saldoAwal) || 0,
-    trxCount: 0,
+    totalMasuk: lab.totalMasuk !== undefined ? Number(lab.totalMasuk) : (existingLab?.totalMasuk || 0),
+    totalKeluar: lab.totalKeluar !== undefined ? Number(lab.totalKeluar) : (existingLab?.totalKeluar || 0),
+    saldoAkhir: lab.saldoAkhir !== undefined ? Number(lab.saldoAkhir) : (existingLab?.saldoAkhir !== undefined ? existingLab.saldoAkhir : Number(lab.saldoAwal) || 0),
+    trxCount: lab.trxCount !== undefined ? lab.trxCount : (existingLab?.trxCount || 0),
     hasLink: true,
-    createdAt: lab.createdAt || new Date().toISOString(),
+    createdAt: lab.createdAt || existingLab?.createdAt || new Date().toISOString(),
   };
 
-  const existingIdx = db.labList.findIndex((l) => l.id === newLAB.id);
   if (existingIdx >= 0) {
     db.labList[existingIdx] = newLAB;
   } else {
@@ -383,7 +386,7 @@ app.post('/api/lab', async (req: Request, res: Response) => {
   db.sheetConfig.lastSyncedAt = new Date().toISOString();
   writeDb(db);
 
-  syncToGoogleSheetWebhook('submitLAB', newLAB);
+  syncToGoogleSheetWebhook(existingIdx >= 0 ? 'editLAB' : 'submitLAB', newLAB);
 
   res.json({ ok: true, lab: newLAB });
 });
@@ -396,14 +399,17 @@ app.post('/api/rab', async (req: Request, res: Response) => {
   }
 
   const db = readDb();
+  const existingIdx = rab.id ? db.rabList.findIndex((r) => r.id === rab.id) : -1;
+  const existingRab = existingIdx >= 0 ? db.rabList[existingIdx] : null;
+
   const newRAB = {
+    ...(existingRab || {}),
     ...rab,
     id: rab.id || 'rab-' + Date.now(),
     hasLink: true,
-    createdAt: rab.createdAt || new Date().toISOString(),
+    createdAt: rab.createdAt || existingRab?.createdAt || new Date().toISOString(),
   };
 
-  const existingIdx = db.rabList.findIndex((r) => r.id === newRAB.id);
   if (existingIdx >= 0) {
     db.rabList[existingIdx] = newRAB;
   } else {

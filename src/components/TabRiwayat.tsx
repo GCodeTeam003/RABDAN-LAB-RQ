@@ -33,6 +33,8 @@ interface TabRiwayatProps {
   onRequestDeleteRAB: (rab: RABRecord) => void;
   onEditTransaksi?: (trx: TransaksiRecord) => void;
   onRequestDeleteTransaksi?: (trx: TransaksiRecord) => void;
+  onEditTanggalLAB?: (lab: LABRecord) => void;
+  onEditTanggalRAB?: (rab: RABRecord) => void;
 }
 
 export const TabRiwayat: React.FC<TabRiwayatProps> = ({
@@ -46,6 +48,8 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
   onRequestDeleteRAB,
   onEditTransaksi,
   onRequestDeleteTransaksi,
+  onEditTanggalLAB,
+  onEditTanggalRAB,
 }) => {
   // Segment: 'transaksi' (Default so user sees all transaction history immediately), 'lab', 'rab'
   const [activeSegment, setActiveSegment] = useState<'transaksi' | 'lab' | 'rab'>('transaksi');
@@ -363,8 +367,12 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                           ✅ PDF Siap
                         </span>
                       </div>
-                      <div className="font-mono text-xs text-slate-500 mt-0.5">
-                        {l.nomor} &bull; {matchingTrx.length} transaksi
+                      <div className="font-mono text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
+                        <span>{l.nomor} &bull; {matchingTrx.length} transaksi</span>
+                        <span className="inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                          <Calendar className="w-3 h-3 text-emerald-700" />
+                          <span>Tanggal PDF: {formatTanggalIndonesia(l.tanggal) || l.tanggal}</span>
+                        </span>
                       </div>
                     </div>
                     <button
@@ -472,7 +480,18 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                   )}
 
                   {/* Actions */}
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {onEditTanggalLAB && (
+                      <button
+                        type="button"
+                        onClick={() => onEditTanggalLAB(l)}
+                        className="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold rounded-xl text-xs sm:text-sm shadow-2xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        title="Ubah Tanggal Surat pada PDF LAB"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Ubah Tanggal PDF</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={generatingId === l.id}
@@ -525,8 +544,12 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                           ✅ PDF Siap
                         </span>
                       </div>
-                      <div className="font-mono text-xs text-slate-500 mt-0.5">
-                        {r.nomor} &bull; {r.itemCount} item kebutuhan
+                      <div className="font-mono text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
+                        <span>{r.nomor} &bull; {r.itemCount} item kebutuhan</span>
+                        <span className="inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                          <Calendar className="w-3 h-3 text-emerald-700" />
+                          <span>Tanggal PDF: {formatTanggalIndonesia(r.tanggal) || r.tanggal}</span>
+                        </span>
                       </div>
                     </div>
                     <button
@@ -580,7 +603,18 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                   )}
 
                   {/* Actions */}
-                  <div className="flex gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {onEditTanggalRAB && (
+                      <button
+                        type="button"
+                        onClick={() => onEditTanggalRAB(r)}
+                        className="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold rounded-xl text-xs sm:text-sm shadow-2xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        title="Ubah Tanggal Surat pada PDF RAB"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Ubah Tanggal PDF</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={generatingId === r.id}
