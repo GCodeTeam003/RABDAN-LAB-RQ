@@ -1,15 +1,22 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { LABRecord, RABRecord, TransaksiRecord } from '../types';
 import {
   formatRupiah,
   formatTanggalIndonesia,
   computeLABRecord,
 } from '../utils/formatters';
-import { generateLABPDFBlob, generateRABPDFBlob } from '../services/pdfGenerator';
+import {
+  generateLABPDFBlob,
+  generateRABPDFBlob,
+  downloadPDFFile,
+} from '../services/pdfGenerator';
 import {
   RefreshCw,
   FileText,
   ExternalLink,
+  Download,
+  Eye,
+  X,
   Trash2,
   ChevronDown,
   ChevronUp,
@@ -18,7 +25,6 @@ import {
   Filter,
   ArrowDownLeft,
   ArrowUpRight,
-  Wallet,
   Calendar,
 } from 'lucide-react';
 
@@ -55,6 +61,23 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
   const [activeSegment, setActiveSegment] = useState<'transaksi' | 'lab' | 'rab'>('transaksi');
   const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [previewPdf, setPreviewPdf] = useState<{
+    title: string;
+    url: string;
+    filename: string;
+  } | null>(null);
+  const createdUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    return () => {
+      createdUrlsRef.current.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      });
+      createdUrlsRef.current = [];
+    };
+  }, []);
 
   // Filters for Transaksi segment
   const [searchQuery, setSearchQuery] = useState('');
@@ -103,23 +126,47 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
     return { totalMasuk, totalKeluar, selisih };
   }, [filteredTransactions]);
 
-  const handleGeneratePDF = async (type: 'RAB' | 'LAB', id: string) => {
+  const handleGeneratePDF = (
+    type: 'RAB' | 'LAB',
+    id: string,
+    mode: 'download' | 'preview' = 'download'
+  ) => {
     setGeneratingId(id);
     try {
       if (type === 'RAB') {
         const rab = rabList.find((r) => r.id === id);
         if (!rab) return;
         const pdf = generateRABPDFBlob(rab);
-        window.open(pdf.url, '_blank');
-        onNotify('✅ PDF RAB berhasil dibuat', 'success');
+        if (pdf.url) createdUrlsRef.current.push(pdf.url);
+
+        if (mode === 'download') {
+          downloadPDFFile(pdf.url, pdf.filename);
+          onNotify(`✅ PDF RAB berhasil dibuat & diunduh (${pdf.filename})`, 'success');
+        } else {
+          setPreviewPdf({
+            title: `RAB ${rab.bulan} ${rab.tahun} (${rab.nomor})`,
+            url: pdf.url,
+            filename: pdf.filename,
+          });
+        }
       } else {
         const lab = computedLabs.find((l) => l.id === id) || labList.find((l) => l.id === id);
         if (!lab) return;
         const matchingTrx = transaksiList.filter((t) => t.idLAB === id);
         const computedLab = computeLABRecord(lab, matchingTrx);
         const pdf = generateLABPDFBlob(computedLab, matchingTrx);
-        window.open(pdf.url, '_blank');
-        onNotify('✅ PDF LAB resmi berhasil dibuat', 'success');
+        if (pdf.url) createdUrlsRef.current.push(pdf.url);
+
+        if (mode === 'download') {
+          downloadPDFFile(pdf.url, pdf.filename);
+          onNotify(`✅ PDF LAB resmi berhasil dibuat & diunduh (${pdf.filename})`, 'success');
+        } else {
+          setPreviewPdf({
+            title: `LAB ${lab.bulan} ${lab.tahun} (${lab.nomor})`,
+            url: pdf.url,
+            filename: pdf.filename,
+          });
+        }
       }
     } catch (e: any) {
       onNotify('Gagal membuat PDF: ' + (e.message || 'Error'), 'error');
@@ -495,19 +542,22 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                     <button
                       type="button"
                       disabled={generatingId === l.id}
-                      onClick={() => handleGeneratePDF('LAB', l.id)}
+                      onClick={() => handleGeneratePDF('LAB', l.id, 'download')}
+                      aria-label={`Generate dan unduh PDF LAB ${l.bulan} ${l.tahun}`}
                       className="flex-1 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>{generatingId === l.id ? 'Membuat...' : '📄 Generate PDF'}</span>
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{generatingId === l.id ? 'Membuat...' : 'Generate & Unduh PDF'}</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleGeneratePDF('LAB', l.id)}
-                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      disabled={generatingId === l.id}
+                      onClick={() => handleGeneratePDF('LAB', l.id, 'preview')}
+                      aria-label={`Buka pratinjau PDF LAB ${l.bulan} ${l.tahun}`}
+                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>🔗 Buka PDF</span>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Buka PDF</span>
                     </button>
                   </div>
                 </div>
@@ -618,25 +668,87 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                     <button
                       type="button"
                       disabled={generatingId === r.id}
-                      onClick={() => handleGeneratePDF('RAB', r.id)}
+                      onClick={() => handleGeneratePDF('RAB', r.id, 'download')}
+                      aria-label={`Generate dan unduh PDF RAB ${r.bulan} ${r.tahun}`}
                       className="flex-1 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>{generatingId === r.id ? 'Membuat...' : '📄 Generate PDF'}</span>
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{generatingId === r.id ? 'Membuat...' : 'Generate & Unduh PDF'}</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleGeneratePDF('RAB', r.id)}
-                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      disabled={generatingId === r.id}
+                      onClick={() => handleGeneratePDF('RAB', r.id, 'preview')}
+                      aria-label={`Buka pratinjau PDF RAB ${r.bulan} ${r.tahun}`}
+                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>🔗 Buka PDF</span>
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Buka PDF</span>
                     </button>
                   </div>
                 </div>
               );
             })
           )}
+        </div>
+      )}
+
+      {/* Modal Pratinjau & Unduh PDF */}
+      {previewPdf && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pdf-preview-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/70 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl h-[88vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50">
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 text-emerald-700 shrink-0" />
+                <div className="min-w-0">
+                  <h3 id="pdf-preview-title" className="text-sm font-bold text-slate-900 truncate">
+                    {previewPdf.title}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 truncate">{previewPdf.filename}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewPdf.url}
+                  download={previewPdf.filename}
+                  onClick={() => onNotify(`✅ Mengunduh ${previewPdf.filename}`, 'success')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh PDF</span>
+                </a>
+                <a
+                  href={previewPdf.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Tab Baru</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPdf(null)}
+                  aria-label="Tutup pratinjau PDF"
+                  className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 bg-slate-100 p-2 sm:p-3 overflow-hidden">
+              <iframe
+                src={previewPdf.url}
+                title={previewPdf.title}
+                className="w-full h-full border border-slate-200 rounded-xl bg-white"
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -1,9 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateRABPDFBlob, generateLABPDFBlob } from './pdfGenerator';
+import { generateRABPDFBlob, generateLABPDFBlob, buildPDFFilename } from './pdfGenerator';
 import { LABRecord, RABRecord, TransaksiRecord } from '../types';
 
-test('generateRABPDFBlob generates valid 2-page PDF blob', () => {
+test('buildPDFFilename generates clean, safe PDF filenames', () => {
+  assert.equal(
+    buildPDFFilename('RAB', 'November', 2026),
+    'RAB_RQ_Ulul_Azmi_November_2026.pdf'
+  );
+  assert.equal(
+    buildPDFFilename('LAB', 'Agustus', '2025'),
+    'LAB_RQ_Ulul_Azmi_Agustus_2025.pdf'
+  );
+  assert.equal(
+    buildPDFFilename('LAB', 'Juli / Agustus', 2026),
+    'LAB_RQ_Ulul_Azmi_Juli_Agustus_2026.pdf'
+  );
+});
+
+test('generateRABPDFBlob generates valid 2-page PDF blob and filename', () => {
   const rabMock: RABRecord = {
     id: 'rab-1',
     nomor: '05/YMU/RQ/XI/2026',
@@ -29,9 +44,10 @@ test('generateRABPDFBlob generates valid 2-page PDF blob', () => {
   assert.ok(result.blob);
   assert.equal(typeof result.blob.size, 'number');
   assert.ok(result.blob.size > 1000);
+  assert.equal(result.filename, 'RAB_RQ_Ulul_Azmi_November_2026.pdf');
 });
 
-test('generateLABPDFBlob generates valid 3-page PDF blob with transactions', () => {
+test('generateLABPDFBlob generates valid 3-page PDF blob with transactions and filename', () => {
   const labMock: LABRecord = {
     id: 'lab-1',
     nomor: '125/YUA/RQ/VIII/2025',
@@ -63,6 +79,7 @@ test('generateLABPDFBlob generates valid 3-page PDF blob with transactions', () 
   assert.ok(result.blob);
   assert.equal(typeof result.blob.size, 'number');
   assert.ok(result.blob.size > 1000);
+  assert.equal(result.filename, 'LAB_RQ_Ulul_Azmi_Agustus_2025.pdf');
 });
 
 test('generateRABPDFBlob formats date with 2-digit day like 04 November 2026', () => {
@@ -89,4 +106,5 @@ test('generateRABPDFBlob formats date with 2-digit day like 04 November 2026', (
   assert.ok(result);
   assert.ok(result.blob);
   assert.ok(result.blob.size > 1000);
+  assert.equal(result.filename, 'RAB_RQ_Ulul_Azmi_November_2026.pdf');
 });

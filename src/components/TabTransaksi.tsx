@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LABRecord, TransaksiRecord } from '../types';
 import { formatRupiah, formatTanggalIndonesia } from '../utils/formatters';
-import { generateLABPDFBlob } from '../services/pdfGenerator';
+import { generateLABPDFBlob, downloadPDFFile } from '../services/pdfGenerator';
 import { FileText, ExternalLink, Trash2, ArrowDownLeft, ArrowUpRight, Edit3 } from 'lucide-react';
 
 interface TabTransaksiProps {
@@ -123,9 +123,9 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
     if (!targetLab) return;
     const matchingTrx = transaksiList.filter((t) => t.idLAB === resultCard.idLAB);
     const pdf = generateLABPDFBlob(targetLab, matchingTrx);
-    window.open(pdf.url, '_blank');
+    downloadPDFFile(pdf.url, pdf.filename);
     setResultCard((prev) => ({ ...prev, pdfUrl: pdf.url }));
-    onNotify('PDF LAB berhasil dibuat', 'success');
+    onNotify(`✅ PDF LAB berhasil dibuat & diunduh (${pdf.filename})`, 'success');
   };
 
   const filteredTrx = transaksiList.filter((t) => t.idLAB === selectedLabId);
@@ -274,12 +274,13 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
               <p className="text-xs text-slate-500 mb-2">Dokumen PDF LAB siap dibuka:</p>
               <a
                 href={resultCard.pdfUrl}
+                download={`LAB_RQ_Ulul_Azmi.pdf`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors min-h-[42px]"
               >
                 <ExternalLink className="w-4 h-4" />
-                <span>🔗 Buka PDF</span>
+                <span>📥 Unduh / Buka PDF</span>
               </a>
             </div>
           ) : (

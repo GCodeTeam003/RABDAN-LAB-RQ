@@ -3,6 +3,40 @@ import { LABRecord, RABRecord, TransaksiRecord } from '../types';
 import { LOGO_RQ_BASE64 } from './logoBase64';
 import { KOP_SURAT_BASE64 } from './kopSuratBase64';
 
+/**
+ * Builds a clean, safe, descriptive PDF filename for RAB or LAB documents.
+ * Example: LAB_RQ_Ulul_Azmi_Agustus_2025.pdf
+ */
+export function buildPDFFilename(
+  type: 'RAB' | 'LAB',
+  bulan: string,
+  tahun: number | string
+): string {
+  const cleanBulan = String(bulan || 'Bulan')
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'Bulan';
+  const cleanTahun = String(tahun || new Date().getFullYear())
+    .trim()
+    .replace(/[^0-9a-zA-Z]+/g, '') || String(new Date().getFullYear());
+  return `${type}_RQ_Ulul_Azmi_${cleanBulan}_${cleanTahun}.pdf`;
+}
+
+/**
+ * Triggers an immediate direct browser download of a PDF Blob URL without popup windows.
+ */
+export function downloadPDFFile(url: string, filename: string): void {
+  if (typeof document === 'undefined' || !url) return;
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename || 'dokumen.pdf';
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 // Helper to format currency exactly as in sample PDFs
 function formatCurrency(amount: number, withDecimals = false): string {
   const num = Math.round(Number(amount) || 0);
@@ -141,7 +175,7 @@ function drawOfficialKopSurat(doc: jsPDF): number {
 export function generateLABPDFBlob(
   rawLab: LABRecord,
   transactions: TransaksiRecord[] = []
-): { blob: Blob; url: string } {
+): { blob: Blob; url: string; filename: string } {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -473,8 +507,12 @@ export function generateLABPDFBlob(
   doc.line(colRight - bendaharaWidth / 2, y + 1, colRight + bendaharaWidth / 2, y + 1);
 
   const blob = doc.output('blob');
-  const url = URL.createObjectURL(blob);
-  return { blob, url };
+  const url =
+    typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(blob)
+      : '';
+  const filename = buildPDFFilename('LAB', lab.bulan, lab.tahun);
+  return { blob, url, filename };
 }
 
 /**
@@ -483,7 +521,7 @@ export function generateLABPDFBlob(
  * 2 Halaman Persis Sesuai Lampiran RAB_RQ_e82518b1.pdf
  * ============================================================================
  */
-export function generateRABPDFBlob(rab: RABRecord): { blob: Blob; url: string } {
+export function generateRABPDFBlob(rab: RABRecord): { blob: Blob; url: string; filename: string } {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -665,6 +703,10 @@ export function generateRABPDFBlob(rab: RABRecord): { blob: Blob; url: string } 
   doc.text(formatCurrency(totalRAB || rab.total, false), rabCols[2] + 3, y + 5.2);
 
   const blob = doc.output('blob');
-  const url = URL.createObjectURL(blob);
-  return { blob, url };
+  const url =
+    typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+      ? URL.createObjectURL(blob)
+      : '';
+  const filename = buildPDFFilename('RAB', rab.bulan, rab.tahun);
+  return { blob, url, filename };
 }
