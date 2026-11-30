@@ -26,7 +26,10 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Calendar,
+  MessageCircle,
 } from 'lucide-react';
+import { WhatsAppShareModal, WhatsAppSharePayload } from './WhatsAppShareModal';
+import { buildWhatsAppSummaryMessage } from '../utils/whatsapp';
 
 interface TabRiwayatProps {
   labList: LABRecord[];
@@ -62,10 +65,14 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
   const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [previewPdf, setPreviewPdf] = useState<{
+    type: 'RAB' | 'LAB';
     title: string;
+    blob: Blob;
     url: string;
     filename: string;
+    defaultMessage: string;
   } | null>(null);
+  const [whatsappShare, setWhatsappShare] = useState<WhatsAppSharePayload | null>(null);
   const createdUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
@@ -129,7 +136,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
   const handleGeneratePDF = (
     type: 'RAB' | 'LAB',
     id: string,
-    mode: 'download' | 'preview' = 'download'
+    mode: 'download' | 'preview' | 'whatsapp' = 'download'
   ) => {
     setGeneratingId(id);
     try {
@@ -138,15 +145,29 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
         if (!rab) return;
         const pdf = generateRABPDFBlob(rab);
         if (pdf.url) createdUrlsRef.current.push(pdf.url);
+        const title = `RAB ${rab.bulan} ${rab.tahun} (${rab.nomor})`;
+        const defaultMessage = buildWhatsAppSummaryMessage('RAB', rab, pdf.filename);
 
         if (mode === 'download') {
           downloadPDFFile(pdf.url, pdf.filename);
           onNotify(`✅ PDF RAB berhasil dibuat & diunduh (${pdf.filename})`, 'success');
-        } else {
-          setPreviewPdf({
-            title: `RAB ${rab.bulan} ${rab.tahun} (${rab.nomor})`,
+        } else if (mode === 'whatsapp') {
+          setWhatsappShare({
+            type: 'RAB',
+            title,
+            blob: pdf.blob,
             url: pdf.url,
             filename: pdf.filename,
+            defaultMessage,
+          });
+        } else {
+          setPreviewPdf({
+            type: 'RAB',
+            title,
+            blob: pdf.blob,
+            url: pdf.url,
+            filename: pdf.filename,
+            defaultMessage,
           });
         }
       } else {
@@ -156,15 +177,29 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
         const computedLab = computeLABRecord(lab, matchingTrx);
         const pdf = generateLABPDFBlob(computedLab, matchingTrx);
         if (pdf.url) createdUrlsRef.current.push(pdf.url);
+        const title = `LAB ${lab.bulan} ${lab.tahun} (${lab.nomor})`;
+        const defaultMessage = buildWhatsAppSummaryMessage('LAB', computedLab, pdf.filename);
 
         if (mode === 'download') {
           downloadPDFFile(pdf.url, pdf.filename);
           onNotify(`✅ PDF LAB resmi berhasil dibuat & diunduh (${pdf.filename})`, 'success');
-        } else {
-          setPreviewPdf({
-            title: `LAB ${lab.bulan} ${lab.tahun} (${lab.nomor})`,
+        } else if (mode === 'whatsapp') {
+          setWhatsappShare({
+            type: 'LAB',
+            title,
+            blob: pdf.blob,
             url: pdf.url,
             filename: pdf.filename,
+            defaultMessage,
+          });
+        } else {
+          setPreviewPdf({
+            type: 'LAB',
+            title,
+            blob: pdf.blob,
+            url: pdf.url,
+            filename: pdf.filename,
+            defaultMessage,
           });
         }
       }
@@ -527,7 +562,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                   )}
 
                   {/* Actions */}
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2 pt-1">
                     {onEditTanggalLAB && (
                       <button
                         type="button"
@@ -535,7 +570,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                         className="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold rounded-xl text-xs sm:text-sm shadow-2xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                         title="Ubah Tanggal Surat pada PDF LAB"
                       >
-                        <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                        <Calendar className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                         <span>Ubah Tanggal PDF</span>
                       </button>
                     )}
@@ -544,9 +579,9 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                       disabled={generatingId === l.id}
                       onClick={() => handleGeneratePDF('LAB', l.id, 'download')}
                       aria-label={`Generate dan unduh PDF LAB ${l.bulan} ${l.tahun}`}
-                      className="flex-1 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      className="py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>{generatingId === l.id ? 'Membuat...' : 'Generate & Unduh PDF'}</span>
                     </button>
                     <button
@@ -554,10 +589,20 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                       disabled={generatingId === l.id}
                       onClick={() => handleGeneratePDF('LAB', l.id, 'preview')}
                       aria-label={`Buka pratinjau PDF LAB ${l.bulan} ${l.tahun}`}
-                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <Eye className="w-3.5 h-3.5" />
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
                       <span>Buka PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={generatingId === l.id}
+                      onClick={() => handleGeneratePDF('LAB', l.id, 'whatsapp')}
+                      aria-label={`Kirim PDF LAB ${l.bulan} ${l.tahun} ke WhatsApp`}
+                      className="py-2 px-3 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Kirim WhatsApp</span>
                     </button>
                   </div>
                 </div>
@@ -653,7 +698,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                   )}
 
                   {/* Actions */}
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2 pt-1">
                     {onEditTanggalRAB && (
                       <button
                         type="button"
@@ -661,7 +706,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                         className="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold rounded-xl text-xs sm:text-sm shadow-2xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                         title="Ubah Tanggal Surat pada PDF RAB"
                       >
-                        <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                        <Calendar className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                         <span>Ubah Tanggal PDF</span>
                       </button>
                     )}
@@ -670,9 +715,9 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                       disabled={generatingId === r.id}
                       onClick={() => handleGeneratePDF('RAB', r.id, 'download')}
                       aria-label={`Generate dan unduh PDF RAB ${r.bulan} ${r.tahun}`}
-                      className="flex-1 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      className="py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>{generatingId === r.id ? 'Membuat...' : 'Generate & Unduh PDF'}</span>
                     </button>
                     <button
@@ -680,10 +725,20 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                       disabled={generatingId === r.id}
                       onClick={() => handleGeneratePDF('RAB', r.id, 'preview')}
                       aria-label={`Buka pratinjau PDF RAB ${r.bulan} ${r.tahun}`}
-                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <Eye className="w-3.5 h-3.5" />
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
                       <span>Buka PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={generatingId === r.id}
+                      onClick={() => handleGeneratePDF('RAB', r.id, 'whatsapp')}
+                      aria-label={`Kirim PDF RAB ${r.bulan} ${r.tahun} ke WhatsApp`}
+                      className="py-2 px-3 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Kirim WhatsApp</span>
                     </button>
                   </div>
                 </div>
@@ -713,6 +768,19 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = previewPdf;
+                    setPreviewPdf(null);
+                    if (current) setWhatsappShare(current);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Kirim WhatsApp</span>
+                  <span className="sm:hidden">WA</span>
+                </button>
                 <a
                   href={previewPdf.url}
                   download={previewPdf.filename}
@@ -751,6 +819,13 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal Kirim PDF ke WhatsApp */}
+      <WhatsAppShareModal
+        payload={whatsappShare}
+        onClose={() => setWhatsappShare(null)}
+        onNotify={onNotify}
+      />
     </div>
   );
 };
