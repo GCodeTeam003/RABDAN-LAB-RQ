@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { BULAN_NAMES, formatNomorSurat } from '../utils/formatters';
 import { LABRecord } from '../types';
-import { generateLABPDFBlob } from '../services/pdfGenerator';
+import { generateLABPDFBlob, validateLABPeriodForExport } from '../services/pdfGenerator';
 import { Sparkles, ExternalLink, FileText, Calendar } from 'lucide-react';
 
 interface TabLABProps {
@@ -51,6 +51,10 @@ export const TabLAB: React.FC<TabLABProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!bulan.trim() || !tahun || Number(tahun) <= 0) {
+      onNotify('Silakan pilih periode bulan dan tahun LAB terlebih dahulu.', 'error');
+      return;
+    }
     if (!nomor.trim()) {
       onNotify('Nomor surat tidak boleh kosong', 'error');
       return;
@@ -75,6 +79,11 @@ export const TabLAB: React.FC<TabLABProps> = ({
       onNotify(msg, 'success');
 
       // Generate PDF preview
+      const periodErr = validateLABPeriodForExport(created);
+      if (periodErr) {
+        onNotify(periodErr, 'error');
+        return;
+      }
       const pdf = generateLABPDFBlob(created, []);
       setResultCard({
         show: true,

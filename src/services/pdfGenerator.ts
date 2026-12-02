@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { LABRecord, RABRecord, TransaksiRecord } from '../types';
 import { LOGO_RQ_BASE64 } from './logoBase64';
+import { COVER_LOGO_RQ_BASE64 } from './coverLogoBase64';
 import { KOP_SURAT_BASE64 } from './kopSuratBase64';
 import { buildMergedRekapRows, RekapRow } from '../utils/rekapMerge';
 
@@ -524,15 +525,183 @@ function drawOfficialKopSurat(doc: jsPDF): number {
 }
 
 /**
+ * Validates that a LAB record has a valid reporting period before generating/exporting PDF.
+ * Returns a localized Indonesian error message if invalid, or null if valid.
+ */
+export function validateLABPeriodForExport(lab?: Partial<LABRecord> | null): string | null {
+  if (!lab) {
+    return 'Data LAB kosong. Silakan pilih data laporan terlebih dahulu.';
+  }
+  const hasBulan = Boolean(String(lab.bulan ?? '').trim());
+  const tahunNum = Number(lab.tahun);
+  const hasTahun = Number.isFinite(tahunNum) && tahunNum > 0;
+  if (!hasBulan || !hasTahun) {
+    return 'Periode bulan dan tahun laporan belum ditentukan. Silakan pilih periode terlebih dahulu.';
+  }
+  return null;
+}
+
+/**
+ * Formats the dynamic cover title lines based on the LAB period (`bulan` and `tahun`).
+ * - Monthly: "REKAPITULASI KEUANGAN BULAN [BULAN]" / "TAHUN [TAHUN]"
+ * - Multi-month range: "REKAPITULASI KEUANGAN BULAN [RENTANG]" / "TAHUN [TAHUN]"
+ * - Annual: "REKAPITULASI KEUANGAN" / "TAHUN [TAHUN]"
+ */
+export function formatCoverPeriodLines(
+  bulan: string | undefined | null,
+  tahun: number | string | undefined | null
+): { headingLine: string; yearLine: string } {
+  const cleanBulan = String(bulan ?? '').trim();
+  const cleanTahun = String(tahun ?? '').trim();
+
+  if (!cleanTahun && !cleanBulan) {
+    throw new Error(
+      'Periode bulan dan tahun laporan belum ditentukan. Silakan pilih periode terlebih dahulu.'
+    );
+  }
+
+  const isAnnual =
+    !cleanBulan || /^(tahunan|annual|setahun|semua\s*bulan|all)$/i.test(cleanBulan);
+
+  let headingLine: string;
+  if (isAnnual) {
+    headingLine = 'REKAPITULASI KEUANGAN';
+  } else if (/^(bulan|periode)\s+/i.test(cleanBulan)) {
+    headingLine = `REKAPITULASI KEUANGAN ${cleanBulan.toUpperCase()}`;
+  } else {
+    headingLine = `REKAPITULASI KEUANGAN BULAN ${cleanBulan.toUpperCase()}`;
+  }
+
+  const yearLine = cleanTahun ? `TAHUN ${cleanTahun.toUpperCase()}` : '';
+  return { headingLine, yearLine };
+}
+
+/**
+ * Draws Page 1: Official Cover / Sampul Laporan Keuangan on F4 Portrait (210mm x 330mm).
+ * Minimalist, formal, crisp white background with double black/dark-gray frame,
+ * official Rumah Qur'an Ulul Azmi logo, dynamic period title, 3-line vertical ornament,
+ * and institutional identity + address at the bottom.
+ */
+function drawLABCoverPage(doc: jsPDF, lab: LABRecord): void {
+  const pageWidth = doc.internal.pageSize.getWidth(); // 210 mm
+  const pageHeight = doc.internal.pageSize.getHeight(); // 330 mm
+  const centerX = pageWidth / 2; // 105 mm
+
+  // Clean pure white page background
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageWidth, pageHeight, 'F');
+
+  // Double proportional border frame (safe within print margins)
+  const outerMargin = 13;
+  const innerMargin = 15.5;
+  doc.setDrawColor(26, 26, 26);
+  doc.setLineWidth(0.75);
+  doc.rect(
+    outerMargin,
+    outerMargin,
+    pageWidth - outerMargin * 2,
+    pageHeight - outerMargin * 2,
+    'S'
+  );
+  doc.setLineWidth(0.3);
+  doc.rect(
+    innerMargin,
+    innerMargin,
+    pageWidth - innerMargin * 2,
+    pageHeight - innerMargin * 2,
+    'S'
+  );
+
+  // A. Official Logo (Top Center, proportional size, original emblem)
+  const logoSize = 48; // mm
+  const logoX = (pageWidth - logoSize) / 2;
+  const logoY = 36;
+  const coverLogoData = COVER_LOGO_RQ_BASE64 || LOGO_RQ_BASE64;
+  try {
+    if (coverLogoData) {
+      doc.addImage(coverLogoData, 'JPEG', logoX, logoY, logoSize, logoSize);
+    }
+  } catch (e) {
+    console.warn('Could not add cover logo image to PDF:', e);
+  }
+
+  // B. Dynamic Formal Report Title (directly below logo, centered, uppercase, bold Times)
+  const { headingLine, yearLine } = formatCoverPeriodLines(lab.bulan, lab.tahun);
+  const titleMaxWidth = pageWidth - innerMargin * 2 - 16; // 163 mm inside inner frame
+
+  doc.setTextColor(17, 17, 17);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(16);
+
+  const wrappedHeading = doc.splitTextToSize(headingLine, titleMaxWidth);
+  let titleY = logoY + logoSize + 18; // 102 mm
+  wrappedHeading.forEach((line: string) => {
+    doc.text(line, centerX, titleY, { align: 'center' });
+    titleY += 7.5;
+  });
+
+  if (yearLine) {
+    titleY += 1.5;
+    doc.text(yearLine, centerX, titleY, { align: 'center' });
+  }
+
+  // C. Minimalist Center Ornament (three thin vertical lines, middle line slightly longer)
+  const ornamentCenterY = 190;
+  const sideHalfLen = 17; // 34 mm total length for outer two lines
+  const midHalfLen = 24;  // 48 mm total length for center line
+  const lineGap = 6.5;
+
+  doc.setDrawColor(35, 35, 35);
+  doc.setLineWidth(0.45);
+  doc.line(
+    centerX - lineGap,
+    ornamentCenterY - sideHalfLen,
+    centerX - lineGap,
+    ornamentCenterY + sideHalfLen
+  );
+  doc.line(centerX, ornamentCenterY - midHalfLen, centerX, ornamentCenterY + midHalfLen);
+  doc.line(
+    centerX + lineGap,
+    ornamentCenterY - sideHalfLen,
+    centerX + lineGap,
+    ornamentCenterY + sideHalfLen
+  );
+
+  // D. Institution Identity (Bottom Center inside inner border)
+  const bottomAnchorY = 276;
+  doc.setTextColor(17, 17, 17);
+  doc.setFont('times', 'bold');
+  doc.setFontSize(14);
+  doc.text("RUMAH QUR'AN ULUL AZMI", centerX, bottomAnchorY, { align: 'center' });
+
+  doc.setFont('times', 'normal');
+  doc.setFontSize(10);
+  const addressText =
+    'Unit 6, Kibang Budi Jaya RT 001/001 Lambu Kibang, Tulang Bawang Barat, Lampung';
+  const wrappedAddress = doc.splitTextToSize(addressText, pageWidth - innerMargin * 2 - 20);
+  let addrY = bottomAnchorY + 7.5;
+  wrappedAddress.forEach((line: string) => {
+    doc.text(line, centerX, addrY, { align: 'center' });
+    addrY += 5.2;
+  });
+}
+
+/**
  * ============================================================================
  * GENERATOR LAB (Laporan Anggaran Bulanan)
- * 3 Halaman Persis Sesuai Lampiran LAB_RQ_057a94ea.pdf
+ * Halaman 1: Cover Resmi F4 | Halaman 2+: Isi Laporan Lengkap
  * ============================================================================
  */
 export function generateLABPDFBlob(
   rawLab: LABRecord,
   transactions: TransaksiRecord[] = []
 ): { blob: Blob; url: string; filename: string } {
+  if (!rawLab || (!String(rawLab.bulan ?? '').trim() && !Number(rawLab.tahun))) {
+    throw new Error(
+      'Periode bulan dan tahun laporan belum ditentukan. Silakan pilih periode terlebih dahulu.'
+    );
+  }
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -560,8 +729,14 @@ export function generateLABPDFBlob(
   const bendaharaName = (lab.bendaharaRQ || 'HAMMAD').toUpperCase();
 
   // --------------------------------------------------------------------------
-  // HALAMAN 1: Surat Pengantar Laporan Rekapitulasi Keuangan
+  // HALAMAN 1: Cover / Sampul Laporan Keuangan Resmi
   // --------------------------------------------------------------------------
+  drawLABCoverPage(doc, lab);
+
+  // --------------------------------------------------------------------------
+  // HALAMAN 2: Surat Pengantar Laporan Rekapitulasi Keuangan
+  // --------------------------------------------------------------------------
+  doc.addPage();
   let y = drawOfficialKopSurat(doc);
 
   doc.setFont('times', 'normal');

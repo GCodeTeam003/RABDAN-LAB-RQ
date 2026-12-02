@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LABRecord, TransaksiRecord } from '../types';
 import { formatRupiah, formatTanggalIndonesia } from '../utils/formatters';
-import { generateLABPDFBlob, downloadPDFFile } from '../services/pdfGenerator';
+import { generateLABPDFBlob, downloadPDFFile, validateLABPeriodForExport } from '../services/pdfGenerator';
 import { FileText, ExternalLink, Trash2, ArrowDownLeft, ArrowUpRight, Edit3 } from 'lucide-react';
 
 interface TabTransaksiProps {
@@ -82,9 +82,10 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
       setNominal('');
 
       if (autoGenPDF) {
-        onNotify(msg + ' — Membuat PDF LAB...', 'success');
         const targetLab = res.updatedLAB || labList.find((l) => l.id === res.idLAB);
-        if (targetLab) {
+        const periodErr = validateLABPeriodForExport(targetLab);
+        if (targetLab && !periodErr) {
+          onNotify(msg + ' — Membuat PDF LAB...', 'success');
           const submittedTrx: TransaksiRecord = {
             id: 'trx-new-' + Date.now(),
             idLAB: res.idLAB,
@@ -100,6 +101,13 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
             show: true,
             msg: msg + ' + PDF resmi terbit',
             pdfUrl: pdf.url,
+            idLAB: res.idLAB,
+          });
+        } else {
+          onNotify(msg, 'success');
+          setResultCard({
+            show: true,
+            msg,
             idLAB: res.idLAB,
           });
         }
@@ -120,7 +128,11 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
 
   const handleManualPDF = () => {
     const targetLab = labList.find((l) => l.id === resultCard.idLAB);
-    if (!targetLab) return;
+    const periodErr = validateLABPeriodForExport(targetLab);
+    if (periodErr || !targetLab) {
+      onNotify(periodErr || 'Silakan pilih periode LAB terlebih dahulu.', 'error');
+      return;
+    }
     const matchingTrx = transaksiList.filter((t) => t.idLAB === resultCard.idLAB);
     const pdf = generateLABPDFBlob(targetLab, matchingTrx);
     downloadPDFFile(pdf.url, pdf.filename);

@@ -7,6 +7,8 @@ import {
   buildReceiptFrameSpecs,
   planReceiptPages,
   openPDFFile,
+  formatCoverPeriodLines,
+  validateLABPeriodForExport,
 } from './pdfGenerator';
 import { LABRecord, RABRecord, TransaksiRecord } from '../types';
 
@@ -184,21 +186,80 @@ test('generateLABPDFBlob generates LAB PDF with BUKTI TRANSAKSI divider and mult
   assert.match(pdfText, /Menghadap Atas-Bawah/);
   assert.match(pdfText, /Miring Kanan-Kiri/);
 
-  // 3 main pages + 1 divider page + 2 receipt pages (3 items each) = 6 pages!
+  // 1 cover page + 3 main pages + 1 divider page + 2 receipt pages (3 items each) = 7 pages!
   const pageMatches = pdfText.match(/\/Type \/Page\b/g) || [];
-  assert.equal(pageMatches.length, 6, `Expected 6 PDF pages (3 receipts/page), got ${pageMatches.length}`);
+  assert.equal(pageMatches.length, 7, `Expected 7 PDF pages (1 cover + 6 body), got ${pageMatches.length}`);
+
+  // Verify F4 Paper size (210mm x 330mm => 595.2755... x 935.4330... pt)
+  assert.match(pdfText, /\/MediaBox\s*\[\s*0\s+0\s+595\.27\d*\s+935\.43\d*\s*\]/);
 
   // Verify openPDFFile helper is exported
   assert.equal(typeof openPDFFile, 'function');
 
-  // Verify the 4th page (BUKTI TRANSAKSI divider) has NO kop header, image, or extra lines
+  // Verify Page 1 Cover stream and Divider page stream
   const streams = [...pdfText.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((m) => m[1]);
+  const coverStream = streams[0];
+  assert.ok(coverStream, 'Cover page content stream should exist');
+  assert.match(coverStream, /\(REKAPITULASI KEUANGAN BULAN AGUSTUS\)/);
+  assert.match(coverStream, /\(TAHUN 2025\)/);
+  assert.match(coverStream, /\(RUMAH QUR'AN ULUL AZMI\)/);
+  assert.match(coverStream, /Unit 6, Kibang Budi Jaya RT 001\/001 Lambu Kibang/);
+  assert.match(coverStream, /Tulang Bawang Barat, Lampung/);
+  assert.ok(coverStream.includes('Do\n') || coverStream.includes(' Do\n') || /\/I\d+\s+Do/.test(coverStream), 'Cover must draw logo image');
+  // Cover has two border rectangles (`re`) and three vertical ornament lines (`l`)
+  assert.ok((coverStream.match(/\sre\r?\n/g) || []).length >= 3, 'Cover must draw white background + double frame');
+  assert.ok((coverStream.match(/\sl\r?\n/g) || []).length >= 3, 'Cover must draw 3 vertical ornament lines');
+
   const dividerStream = streams.find((s) => s.includes('(BUKTI TRANSAKSI)'));
   assert.ok(dividerStream, 'Divider page content stream should exist');
   assert.match(dividerStream, /\(Pemasukan dan Pengeluaran\)/);
   assert.equal(dividerStream.includes('YAYASAN'), false, 'Divider page must not include kop header text');
   assert.equal(dividerStream.includes('Agustus'), false, 'Divider page must not include month subtitle');
   assert.equal(dividerStream.includes('Do\n'), false, 'Divider page must not include kop image draw command');
+});
+
+test('formatCoverPeriodLines, validateLABPeriodForExport, and dynamic Jan 2027 cover work accurately', async () => {
+  assert.deepEqual(formatCoverPeriodLines('Desember', 2026), {
+    headingLine: 'REKAPITULASI KEUANGAN BULAN DESEMBER',
+    yearLine: 'TAHUN 2026',
+  });
+  assert.deepEqual(formatCoverPeriodLines('Januari', 2027), {
+    headingLine: 'REKAPITULASI KEUANGAN BULAN JANUARI',
+    yearLine: 'TAHUN 2027',
+  });
+  assert.deepEqual(formatCoverPeriodLines('Januari - Juni', 2027), {
+    headingLine: 'REKAPITULASI KEUANGAN BULAN JANUARI - JUNI',
+    yearLine: 'TAHUN 2027',
+  });
+  assert.deepEqual(formatCoverPeriodLines('Tahunan', 2027), {
+    headingLine: 'REKAPITULASI KEUANGAN',
+    yearLine: 'TAHUN 2027',
+  });
+
+  assert.ok(validateLABPeriodForExport(null));
+  assert.ok(validateLABPeriodForExport({ bulan: '', tahun: 2026 }));
+  assert.ok(validateLABPeriodForExport({ bulan: 'Desember', tahun: 0 }));
+  assert.equal(validateLABPeriodForExport({ bulan: 'Desember', tahun: 2026 }), null);
+
+  const jan2027Lab: LABRecord = {
+    id: 'lab-2027',
+    nomor: '001/YMU/RQ/I/2027',
+    bulan: 'Januari',
+    tahun: 2027,
+    tanggal: '2027-01-31',
+    kota: 'Kibang Budi Jaya',
+    ketuaRQ: 'AL MUTAQIN',
+    bendaharaRQ: 'HAMIDAH FAUZIYAH',
+    saldoAwal: 1000000,
+    totalMasuk: 0,
+    totalKeluar: 0,
+    saldoAkhir: 1000000,
+    trxCount: 0,
+    hasLink: false,
+  };
+  const pdfText = await generateLABPDFBlob(jan2027Lab, []).blob.text();
+  assert.match(pdfText, /REKAPITULASI KEUANGAN BULAN JANUARI/);
+  assert.match(pdfText, /TAHUN 2027/);
 });
 
 test('generateRABPDFBlob formats date with 2-digit day like 04 November 2026', () => {

@@ -10,6 +10,7 @@ import {
   generateRABPDFBlob,
   downloadPDFFile,
   openPDFFile,
+  validateLABPeriodForExport,
 } from '../services/pdfGenerator';
 import {
   RefreshCw,
@@ -166,7 +167,11 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
         }
       } else {
         const lab = computedLabs.find((l) => l.id === id) || labList.find((l) => l.id === id);
-        if (!lab) return;
+        const periodErr = validateLABPeriodForExport(lab);
+        if (periodErr || !lab) {
+          onNotify(periodErr || 'Silakan pilih periode LAB terlebih dahulu.', 'error');
+          return;
+        }
         const matchingTrx = transaksiList.filter((t) => t.idLAB === id);
         const computedLab = computeLABRecord(lab, matchingTrx);
         const pdf = generateLABPDFBlob(computedLab, matchingTrx);
