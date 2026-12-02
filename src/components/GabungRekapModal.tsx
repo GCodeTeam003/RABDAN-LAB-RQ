@@ -58,6 +58,8 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
       .sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
   }, [lab, transactions]);
 
+  const labId = lab?.id ?? null;
+
   useEffect(() => {
     if (isOpen && lab) {
       setGroups(Array.isArray(lab.rekapMergeGroups) ? lab.rekapMergeGroups : []);
@@ -69,7 +71,10 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
       setActiveView('select');
       setExpandedGroupId(null);
     }
-  }, [isOpen, lab]);
+    // Initialize only when modal opens or targets a different LAB ID;
+    // ignore background polling/Firestore updates of the same LAB object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, labId]);
 
   const groupedIdSet = useMemo(() => {
     const set = new Set<string>();
@@ -113,33 +118,36 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     return { totalMasuk, totalKeluar };
   }, [selectedTransactions]);
 
-  // Auto-suggest label whenever selectedIds change
-  useEffect(() => {
-    if (selectedTransactions.length < 2) {
+  if (!isOpen || !lab) return null;
+
+  const toggleSelect = (id: string) => {
+    const nextIds = selectedIds.includes(id)
+      ? selectedIds.filter((item) => item !== id)
+      : [...selectedIds, id];
+    setSelectedIds(nextIds);
+
+    const nextSet = new Set(nextIds);
+    const nextSelected = ungroupedTransactions.filter((t) => nextSet.has(t.id));
+    if (nextSelected.length < 2) {
       setCustomKeterangan('');
       return;
     }
-    const firstKet = (selectedTransactions[0]?.keterangan || '').trim();
-    const allSame = selectedTransactions.every(
+
+    const firstKet = (nextSelected[0]?.keterangan || '').trim();
+    const allSame = nextSelected.every(
       (t) => (t.keterangan || '').trim().toLowerCase() === firstKet.toLowerCase()
     );
     if (allSame && firstKet) {
-      setCustomKeterangan(`${firstKet} (${selectedTransactions.length}x)`);
+      setCustomKeterangan(`${firstKet} (${nextSelected.length}x)`);
     } else {
-      const uniqueNames = [...new Set(selectedTransactions.map((t) => (t.keterangan || '').trim()).filter(Boolean))];
+      const uniqueNames = [
+        ...new Set(nextSelected.map((t) => (t.keterangan || '').trim()).filter(Boolean)),
+      ];
       const joined = uniqueNames.slice(0, 2).join(' + ');
       setCustomKeterangan(
         uniqueNames.length > 2 ? `${joined} (+${uniqueNames.length - 2} lainnya)` : joined
       );
     }
-  }, [selectedTransactions]);
-
-  if (!isOpen || !lab) return null;
-
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
   };
 
   const handleAutoMergeDuplicates = () => {
