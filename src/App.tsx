@@ -12,7 +12,7 @@ import { UnauthorizedDomainModal } from './components/UnauthorizedDomainModal';
 import { EditTransaksiModal } from './components/EditTransaksiModal';
 import { EditTanggalSuratModal } from './components/EditTanggalSuratModal';
 import { FinancialSummaryBanner } from './components/FinancialSummaryBanner';
-import { LABRecord, RABRecord, TransaksiRecord } from './types';
+import { LABRecord, RABRecord, RekapMergeGroup, TransaksiRecord } from './types';
 import { computeLABRecord } from './utils/formatters';
 import {
   fetchSharedData,
@@ -445,6 +445,33 @@ export default function App() {
     return { pdfUrl };
   };
 
+  const handleSaveLABRekapMerge = async (
+    updatedLab: LABRecord,
+    groups: RekapMergeGroup[],
+    mergeBuktiTransaksi: boolean
+  ) => {
+    const matchingTrx = transaksiList.filter((t) => t.idLAB === updatedLab.id);
+    const computed = computeLABRecord(
+      {
+        ...updatedLab,
+        rekapMergeGroups: groups,
+        mergeBuktiTransaksi,
+      },
+      matchingTrx
+    );
+
+    setLabList((prev) => prev.map((l) => (l.id === computed.id ? computed : l)));
+    await updateExistingLAB(computed);
+    await loadSharedData(true);
+
+    showToast(
+      groups.length > 0
+        ? `✅ Penggabungan Rekapitulasi LAB ${computed.bulan} ${computed.tahun} disimpan (${groups.length} grup)`
+        : `✅ Rekapitulasi LAB ${computed.bulan} ${computed.tahun} dikembalikan ke rincian penuh`,
+      'success'
+    );
+  };
+
   const handleResetDatabase = () => {
     setConfirmModal({
       isOpen: true,
@@ -579,6 +606,7 @@ export default function App() {
               onRequestDeleteTransaksi={handleRequestDeleteTransaksi}
               onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
               onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
+              onUpdateLABRekapMerge={handleSaveLABRekapMerge}
             />
           )}
         </main>
@@ -659,7 +687,7 @@ export default function App() {
       {toast.show && (
         <div
           role="status"
-          className={`fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-xl transition-all max-w-[90vw] text-center ${
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[60] pointer-events-none px-5 py-3 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-xl transition-all max-w-[90vw] text-center ${
             toast.type === 'success'
               ? 'bg-emerald-600 shadow-emerald-900/20'
               : toast.type === 'error'

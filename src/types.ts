@@ -1,3 +1,10 @@
+export interface RekapMergeGroup {
+  id: string;
+  keterangan: string;
+  tanggal?: string;
+  transaksiIds: string[];
+}
+
 export interface LABRecord {
   id: string;
   nomor: string;
@@ -15,6 +22,8 @@ export interface LABRecord {
   hasLink: boolean;
   linkPDF?: string;
   createdAt?: string;
+  rekapMergeGroups?: RekapMergeGroup[];
+  mergeBuktiTransaksi?: boolean;
 }
 
 export interface TransaksiRecord {

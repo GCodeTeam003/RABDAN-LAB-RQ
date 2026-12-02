@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { LABRecord, RABRecord, TransaksiRecord } from '../types';
 import { LOGO_RQ_BASE64 } from './logoBase64';
 import { KOP_SURAT_BASE64 } from './kopSuratBase64';
+import { buildMergedRekapRows, RekapRow } from '../utils/rekapMerge';
 
 /**
  * Builds a clean, safe, descriptive PDF filename for RAB or LAB documents.
@@ -35,6 +36,362 @@ export function downloadPDFFile(url: string, filename: string): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+}
+
+/**
+ * Opens a generated PDF Blob URL directly in a new browser tab/viewer without an intermediate preview modal.
+ */
+export function openPDFFile(url: string): void {
+  if (typeof document === 'undefined' || !url) return;
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+export interface ReceiptFrameSpec {
+  no: number;
+  tanggal: string;
+  keterangan: string;
+  jenis: 'masuk' | 'keluar';
+  nominal: number;
+  widthMm: number;
+  heightMm: number;
+  dimensionLabel: string;
+}
+
+/**
+ * Builds receipt frame specifications in the exact chronological order of
+ * REKAPITULASI KEUANGAN:
+ * - Pengeluaran / uang keluar: Panjang 14,5 cm (145 mm) x Lebar 10,5 cm (105 mm)
+ * - Pemasukan / uang masuk: Panjang 17 cm (170 mm) x Lebar 7,5 cm (75 mm)
+ */
+export function buildReceiptFrameSpecs(transactions: TransaksiRecord[]): ReceiptFrameSpec[] {
+  const sortedTrx = [...(transactions || [])].sort((a, b) =>
+    (a.tanggal || '').localeCompare(b.tanggal || '')
+  );
+  const specs: ReceiptFrameSpec[] = [];
+
+  sortedTrx.forEach((trx, idx) => {
+    const no = idx + 1;
+    const masuk = Number(trx.masuk) || 0;
+    const keluar = Number(trx.keluar) || 0;
+
+    if (masuk > 0) {
+      specs.push({
+        no,
+        tanggal: trx.tanggal || '',
+        keterangan: trx.keterangan || '-',
+        jenis: 'masuk',
+        nominal: masuk,
+        widthMm: 170,
+        heightMm: 75,
+        dimensionLabel: 'Panjang 17 cm x Lebar 7,5 cm',
+      });
+    }
+    if (keluar > 0) {
+      specs.push({
+        no,
+        tanggal: trx.tanggal || '',
+        keterangan: trx.keterangan || '-',
+        jenis: 'keluar',
+        nominal: keluar,
+        widthMm: 145,
+        heightMm: 105,
+        dimensionLabel: 'Panjang 14,5 cm x Lebar 10,5 cm',
+      });
+    }
+  });
+
+  return specs;
+}
+
+/**
+ * Builds receipt frame specifications matching merged Rekapitulasi Keuangan rows
+ * so frame numbers and descriptions align 1:1 with the compact Rekapitulasi table.
+ */
+export function buildReceiptFrameSpecsFromRekapRows(rows: RekapRow[]): ReceiptFrameSpec[] {
+  const specs: ReceiptFrameSpec[] = [];
+
+  (rows || []).forEach((row) => {
+    const masuk = Number(row.masuk) || 0;
+    const keluar = Number(row.keluar) || 0;
+
+    if (masuk > 0) {
+      specs.push({
+        no: row.no,
+        tanggal: row.tanggalDisplay || row.tanggalRaw || '',
+        keterangan: row.keterangan || '-',
+        jenis: 'masuk',
+        nominal: masuk,
+        widthMm: 170,
+        heightMm: 75,
+        dimensionLabel: 'Panjang 17 cm x Lebar 7,5 cm',
+      });
+    }
+    if (keluar > 0) {
+      specs.push({
+        no: row.no,
+        tanggal: row.tanggalDisplay || row.tanggalRaw || '',
+        keterangan: row.keterangan || '-',
+        jenis: 'keluar',
+        nominal: keluar,
+        widthMm: 145,
+        heightMm: 105,
+        dimensionLabel: 'Panjang 14,5 cm x Lebar 10,5 cm',
+      });
+    }
+  });
+
+  return specs;
+}
+
+export interface PlannedReceiptPlacement {
+  spec: ReceiptFrameSpec;
+  orientation: 'landscape' | 'portrait';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  labelPlacement: 'top' | 'right';
+  labelX: number;
+  labelY: number;
+  labelMaxWidth: number;
+}
+
+export interface PlannedReceiptPage {
+  pageIndex: number;
+  compactHeader: boolean;
+  placements: PlannedReceiptPlacement[];
+}
+
+/**
+ * Plans multi-orientation (landscape & portrait) 2D placement of receipt frames on F4 (210x330mm)
+ * pages while strictly preserving the chronological transaction order from Rekapitulasi Keuangan,
+ * allowing 3-4 receipts per page without altering the physical frame dimensions.
+ */
+export function planReceiptPages(
+  specs: ReceiptFrameSpec[],
+  pageWidth = 210,
+  _pageHeight = 330
+): PlannedReceiptPage[] {
+  const pages: PlannedReceiptPage[] = [];
+  const n = specs.length;
+  let i = 0;
+
+  while (i < n) {
+    const pageIndex = pages.length;
+    const s0 = specs[i];
+    const s1 = i + 1 < n ? specs[i + 1] : null;
+    const s2 = i + 2 < n ? specs[i + 2] : null;
+    const s3 = i + 3 < n ? specs[i + 3] : null;
+
+    // 1. 4 consecutive Pemasukan -> 4 Landscape (170x75mm) stacked vertically (4 per page)
+    if (
+      s0.jenis === 'masuk' &&
+      s1?.jenis === 'masuk' &&
+      s2?.jenis === 'masuk' &&
+      s3?.jenis === 'masuk'
+    ) {
+      const placements: PlannedReceiptPlacement[] = [s0, s1, s2, s3].map((spec, k) => {
+        const labelY = 5.5 + k * 80.5;
+        const frameY = labelY + 3.5;
+        const frameX = (pageWidth - spec.widthMm) / 2;
+        return {
+          spec,
+          orientation: 'landscape',
+          x: frameX,
+          y: frameY,
+          w: spec.widthMm,
+          h: spec.heightMm,
+          labelPlacement: 'top',
+          labelX: frameX,
+          labelY: labelY + 2.6,
+          labelMaxWidth: spec.widthMm,
+        };
+      });
+      pages.push({ pageIndex, compactHeader: true, placements });
+      i += 4;
+      continue;
+    }
+
+    // 2. Pair where at least one is Pemasukan (M+M, M+K, or K+M) -> 2 Portrait side-by-side + 1 Landscape below (3 per page)
+    if (s1 && (s0.jenis === 'masuk' || s1.jenis === 'masuk')) {
+      const w1 = s0.heightMm; // portrait width: 75 or 105
+      const h1 = s0.widthMm;  // portrait height: 170 or 145
+      const w2 = s1.heightMm;
+      const h2 = s1.widthMm;
+      const gapX = w1 + w2 === 150 ? 16 : 8;
+      const totalW = w1 + gapX + w2;
+      const x1 = (pageWidth - totalW) / 2;
+      const x2 = x1 + w1 + gapX;
+
+      const labelYRow1 = 22.5;
+      const frameYRow1 = 31;
+
+      const placements: PlannedReceiptPlacement[] = [
+        {
+          spec: s0,
+          orientation: 'portrait',
+          x: x1,
+          y: frameYRow1,
+          w: w1,
+          h: h1,
+          labelPlacement: 'top',
+          labelX: x1,
+          labelY: labelYRow1 + 2.5,
+          labelMaxWidth: w1,
+        },
+        {
+          spec: s1,
+          orientation: 'portrait',
+          x: x2,
+          y: frameYRow1,
+          w: w2,
+          h: h2,
+          labelPlacement: 'top',
+          labelX: x2,
+          labelY: labelYRow1 + 2.5,
+          labelMaxWidth: w2,
+        },
+      ];
+
+      if (s2) {
+        const row1Bottom = frameYRow1 + Math.max(h1, h2);
+        const labelYRow2 = row1Bottom + 5;
+        const frameYRow2 = labelYRow2 + 6;
+        const frameX3 = (pageWidth - s2.widthMm) / 2;
+        placements.push({
+          spec: s2,
+          orientation: 'landscape',
+          x: frameX3,
+          y: frameYRow2,
+          w: s2.widthMm,
+          h: s2.heightMm,
+          labelPlacement: 'top',
+          labelX: frameX3,
+          labelY: labelYRow2 + 4,
+          labelMaxWidth: s2.widthMm,
+        });
+        i += 3;
+      } else {
+        i += 2;
+      }
+
+      pages.push({ pageIndex, compactHeader: false, placements });
+      continue;
+    }
+
+    // 3. K, K, M -> 1 Landscape Pengeluaran on top + 1 Portrait Pengeluaran & 1 Portrait Pemasukan side-by-side below (3 per page)
+    if (s0.jenis === 'keluar' && s1?.jenis === 'keluar' && s2?.jenis === 'masuk') {
+      const frameYTop = 23;
+      const row2LabelY = frameYTop + s0.heightMm + 5; // 133
+      const row2FrameY = row2LabelY + 8.5; // 141.5
+      const w2 = s1.heightMm; // 105
+      const h2 = s1.widthMm;  // 145
+      const w3 = s2.heightMm; // 75
+      const h3 = s2.widthMm;  // 170
+      const gapX = 8;
+      const totalW = w2 + gapX + w3; // 188
+      const x2 = (pageWidth - totalW) / 2; // 11
+      const x3 = x2 + w2 + gapX; // 124
+
+      const placements: PlannedReceiptPlacement[] = [
+        {
+          spec: s0,
+          orientation: 'landscape',
+          x: 10,
+          y: frameYTop,
+          w: s0.widthMm,
+          h: s0.heightMm,
+          labelPlacement: 'right',
+          labelX: 159,
+          labelY: frameYTop + 4,
+          labelMaxWidth: 43,
+        },
+        {
+          spec: s1,
+          orientation: 'portrait',
+          x: x2,
+          y: row2FrameY,
+          w: w2,
+          h: h2,
+          labelPlacement: 'top',
+          labelX: x2,
+          labelY: row2LabelY + 2.5,
+          labelMaxWidth: w2,
+        },
+        {
+          spec: s2,
+          orientation: 'portrait',
+          x: x3,
+          y: row2FrameY,
+          w: w3,
+          h: h3,
+          labelPlacement: 'top',
+          labelX: x3,
+          labelY: row2LabelY + 2.5,
+          labelMaxWidth: w3,
+        },
+      ];
+
+      pages.push({ pageIndex, compactHeader: false, placements });
+      i += 3;
+      continue;
+    }
+
+    // 4. 3 consecutive Pengeluaran (K, K, K) -> 3 Landscape (145x105mm) with right-side labels (3 per page)
+    if (s0.jenis === 'keluar' && s1?.jenis === 'keluar' && s2?.jenis === 'keluar') {
+      const placements: PlannedReceiptPlacement[] = [s0, s1, s2].map((spec, k) => {
+        const frameY = 5.5 + k * 107.5;
+        return {
+          spec,
+          orientation: 'landscape',
+          x: 10,
+          y: frameY,
+          w: spec.widthMm,
+          h: spec.heightMm,
+          labelPlacement: 'right',
+          labelX: 159,
+          labelY: frameY + 4,
+          labelMaxWidth: 43,
+        };
+      });
+      pages.push({ pageIndex, compactHeader: true, placements });
+      i += 3;
+      continue;
+    }
+
+    // 5. Fallback for trailing 1 or 2 items (e.g. K or K, K)
+    const placements: PlannedReceiptPlacement[] = [];
+    let curY = 25;
+    const trailing = s1 ? [s0, s1] : [s0];
+    trailing.forEach((spec) => {
+      const frameX = (pageWidth - spec.widthMm) / 2;
+      placements.push({
+        spec,
+        orientation: 'landscape',
+        x: frameX,
+        y: curY + 6,
+        w: spec.widthMm,
+        h: spec.heightMm,
+        labelPlacement: 'top',
+        labelX: frameX,
+        labelY: curY + 4,
+        labelMaxWidth: spec.widthMm,
+      });
+      curY += 6 + spec.heightMm + 10;
+    });
+
+    pages.push({ pageIndex, compactHeader: false, placements });
+    i += trailing.length;
+  }
+
+  return pages;
 }
 
 // Helper to format currency exactly as in sample PDFs
@@ -179,7 +536,7 @@ export function generateLABPDFBlob(
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
-    format: 'a4',
+    format: [210, 330],
   });
 
   // Calculate real totals directly from transactions to guarantee 100% mathematical accuracy
@@ -321,27 +678,30 @@ export function generateLABPDFBlob(
   const cols = [20, 42, 51, 114, 140, 166, 190];
   const rowH = 6;
 
+  const drawRekapTableHeader = (topY: number): number => {
+    doc.setFillColor(255, 255, 255);
+    doc.rect(cols[0], topY, cols[6] - cols[0], rowH + 1, 'S');
+
+    doc.setFont('times', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('Hari/Tgl', (cols[0] + cols[1]) / 2, topY + 4.5, { align: 'center' });
+    doc.text('No', (cols[1] + cols[2]) / 2, topY + 4.5, { align: 'center' });
+    doc.text('Keterangan', (cols[2] + cols[3]) / 2, topY + 4.5, { align: 'center' });
+    doc.text('Masuk', (cols[3] + cols[4]) / 2, topY + 4.5, { align: 'center' });
+    doc.text('Keluar', (cols[4] + cols[5]) / 2, topY + 4.5, { align: 'center' });
+    doc.text('Saldo', (cols[5] + cols[6]) / 2, topY + 4.5, { align: 'center' });
+
+    for (let i = 1; i < cols.length - 1; i++) {
+      doc.line(cols[i], topY, cols[i], topY + rowH + 1);
+    }
+    return topY + rowH + 1;
+  };
+
   // Header Tabel
-  doc.setFillColor(255, 255, 255);
-  doc.rect(cols[0], y, cols[6] - cols[0], rowH + 1, 'S');
-
-  doc.setFont('times', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Hari/Tgl', (cols[0] + cols[1]) / 2, y + 4.5, { align: 'center' });
-  doc.text('No', (cols[1] + cols[2]) / 2, y + 4.5, { align: 'center' });
-  doc.text('Keterangan', (cols[2] + cols[3]) / 2, y + 4.5, { align: 'center' });
-  doc.text('Masuk', (cols[3] + cols[4]) / 2, y + 4.5, { align: 'center' });
-  doc.text('Keluar', (cols[4] + cols[5]) / 2, y + 4.5, { align: 'center' });
-  doc.text('Saldo', (cols[5] + cols[6]) / 2, y + 4.5, { align: 'center' });
-
-  // Grid vertical header lines
-  for (let i = 1; i < cols.length - 1; i++) {
-    doc.line(cols[i], y, cols[i], y + rowH + 1);
-  }
-  y += rowH + 1;
+  y = drawRekapTableHeader(y);
 
   // Baris 0: Saldo Awal Kas
-  let runningSaldo = Number(lab.saldoAwal) || 0;
+  const runningSaldoInit = Number(lab.saldoAwal) || 0;
   doc.setFont('times', 'normal');
   doc.setFontSize(8);
   doc.rect(cols[0], y, cols[6] - cols[0], rowH, 'S');
@@ -349,43 +709,44 @@ export function generateLABPDFBlob(
     doc.line(cols[i], y, cols[i], y + rowH);
   }
   doc.text(`Saldo Awal ${lab.bulan} ${lab.tahun}`, cols[2] + 2, y + 4.2);
-  doc.text(formatCurrency(runningSaldo, true), cols[4] - 2, y + 4.2, { align: 'right' });
-  doc.text(formatCurrency(runningSaldo, true), cols[6] - 2, y + 4.2, { align: 'right' });
+  doc.text(formatCurrency(runningSaldoInit, true), cols[4] - 2, y + 4.2, { align: 'right' });
+  doc.text(formatCurrency(runningSaldoInit, true), cols[6] - 2, y + 4.2, { align: 'right' });
   y += rowH;
 
-  // Baris-baris Transaksi
-  const sortedTrx = [...transactions].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  // Baris-baris Transaksi (mendukung penggabungan baris Rekapitulasi tanpa merusak transaksi asli)
+  const sortedTrx = [...matchingTrx].sort((a, b) =>
+    (a.tanggal || '').localeCompare(b.tanggal || '')
+  );
+  const hasMergeGroups = Array.isArray(rawLab.rekapMergeGroups) && rawLab.rekapMergeGroups.length > 0;
+  const rekapRows = buildMergedRekapRows(sortedTrx, rawLab.rekapMergeGroups || [], saldoAwal);
 
-  sortedTrx.forEach((trx, idx) => {
+  rekapRows.forEach((row) => {
     // Check if page overflow
-    if (y > 240) {
+    if (y > 270) {
       doc.addPage();
-      y = drawOfficialKopSurat(doc) + 5;
+      y = drawOfficialKopSurat(doc) + 2;
+      y = drawRekapTableHeader(y);
+      doc.setFont('times', 'normal');
+      doc.setFontSize(8);
     }
 
-    const masuk = Number(trx.masuk) || 0;
-    const keluar = Number(trx.keluar) || 0;
-    runningSaldo += masuk - keluar;
+    const masuk = Number(row.masuk) || 0;
+    const keluar = Number(row.keluar) || 0;
 
     doc.rect(cols[0], y, cols[6] - cols[0], rowH, 'S');
     for (let i = 1; i < cols.length - 1; i++) {
       doc.line(cols[i], y, cols[i], y + rowH);
     }
 
-    // Hari/Tgl format (DD/MM/YYYY)
-    let tglDisplay = trx.tanggal;
-    try {
-      const parts = trx.tanggal.split('-');
-      if (parts.length === 3) {
-        tglDisplay = `${parts[2]}/${parts[1]}/${parts[0]}`;
-      }
-    } catch {}
-
+    const tglDisplay = row.tanggalDisplay || '-';
+    doc.setFont('times', 'normal');
+    doc.setFontSize(tglDisplay.length > 11 ? 7.2 : 8);
     doc.text(tglDisplay, (cols[0] + cols[1]) / 2, y + 4.2, { align: 'center' });
-    doc.text(String(idx + 1), (cols[1] + cols[2]) / 2, y + 4.2, { align: 'center' });
-    
+    doc.setFontSize(8);
+    doc.text(String(row.no), (cols[1] + cols[2]) / 2, y + 4.2, { align: 'center' });
+
     // Truncate keterangan if too long
-    const ket = doc.splitTextToSize(trx.keterangan || '-', cols[3] - cols[2] - 3);
+    const ket = doc.splitTextToSize(row.keterangan || '-', cols[3] - cols[2] - 3);
     doc.text(ket[0] || '-', cols[2] + 2, y + 4.2);
 
     if (masuk > 0) {
@@ -394,7 +755,7 @@ export function generateLABPDFBlob(
     if (keluar > 0) {
       doc.text(formatCurrency(keluar, true), cols[5] - 2, y + 4.2, { align: 'right' });
     }
-    doc.text(formatCurrency(runningSaldo, true), cols[6] - 2, y + 4.2, { align: 'right' });
+    doc.text(formatCurrency(row.runningSaldo, true), cols[6] - 2, y + 4.2, { align: 'right' });
 
     y += rowH;
   });
@@ -408,7 +769,7 @@ export function generateLABPDFBlob(
   y += rowH + 8;
 
   // Tanda Tangan Halaman 2
-  if (y > 245) {
+  if (y > 275) {
     doc.addPage();
     y = drawOfficialKopSurat(doc) + 15;
   }
@@ -506,6 +867,175 @@ export function generateLABPDFBlob(
   doc.text(bendaharaName, colRight, y, { align: 'center' });
   doc.line(colRight - bendaharaWidth / 2, y + 1, colRight + bendaharaWidth / 2, y + 1);
 
+  // --------------------------------------------------------------------------
+  // HALAMAN PEMBATAS: BUKTI TRANSAKSI Pemasukan dan Pengeluaran (Tanpa Kop)
+  // --------------------------------------------------------------------------
+  doc.addPage();
+  const centerY = 158;
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(24);
+  doc.setTextColor(0, 0, 0);
+  doc.text('BUKTI TRANSAKSI', 105, centerY, { align: 'center' });
+
+  doc.setFont('times', 'bold');
+  doc.setFontSize(17);
+  doc.text('Pemasukan dan Pengeluaran', 105, centerY + 11, { align: 'center' });
+
+  // --------------------------------------------------------------------------
+  // HALAMAN BERIKUTNYA: Frame Menempelkan Kuitansi (Multi-Orientasi, 3-4 / Halaman)
+  // - Pengeluaran / uang keluar: 14,5 cm x 10,5 cm (145x105mm atau 105x145mm)
+  // - Pemasukan / uang masuk: 17 cm x 7,5 cm (170x75mm atau 75x170mm)
+  // --------------------------------------------------------------------------
+  const frameSpecs =
+    hasMergeGroups && rawLab.mergeBuktiTransaksi !== false
+      ? buildReceiptFrameSpecsFromRekapRows(rekapRows)
+      : buildReceiptFrameSpecs(sortedTrx);
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const plannedPages = planReceiptPages(frameSpecs, pageWidth, doc.internal.pageSize.getHeight());
+
+  const drawReceiptPageHeader = (compact: boolean) => {
+    doc.setTextColor(0, 0, 0);
+    doc.setDrawColor(0, 0, 0);
+    if (compact) {
+      doc.setFont('times', 'bold');
+      doc.setFontSize(7.5);
+      doc.text(
+        `LAMPIRAN BUKTI TRANSAKSI — ${(lab.bulan || '').toUpperCase()} ${lab.tahun} • RUMAH QUR'AN ULUL AZMI`,
+        pageWidth / 2,
+        3.8,
+        { align: 'center' }
+      );
+      return;
+    }
+    doc.setFont('times', 'bold');
+    doc.setFontSize(10);
+    doc.text(
+      `LAMPIRAN BUKTI TRANSAKSI — BULAN ${(lab.bulan || '').toUpperCase()} ${lab.tahun}`,
+      pageWidth / 2,
+      13.5,
+      { align: 'center' }
+    );
+    doc.setFont('times', 'normal');
+    doc.setFontSize(8.5);
+    doc.text("RUMAH QUR'AN ULUL AZMI", pageWidth / 2, 17.8, { align: 'center' });
+    doc.setLineWidth(0.35);
+    doc.line(20, 20, pageWidth - 20, 20);
+  };
+
+  if (plannedPages.length === 0) {
+    doc.addPage();
+    drawReceiptPageHeader(false);
+    doc.setFont('times', 'italic');
+    doc.setFontSize(10.5);
+    doc.setTextColor(90, 90, 90);
+    doc.text(
+      'Belum ada transaksi pemasukan atau pengeluaran yang tercatat pada bulan ini.',
+      pageWidth / 2,
+      46,
+      { align: 'center' }
+    );
+    doc.setTextColor(0, 0, 0);
+  } else {
+    plannedPages.forEach((pPage) => {
+      doc.addPage();
+      drawReceiptPageHeader(pPage.compactHeader);
+
+      pPage.placements.forEach((item) => {
+        const { spec } = item;
+        const jenisText =
+          spec.jenis === 'masuk' ? 'Pemasukan / Uang Masuk' : 'Pengeluaran / Uang Keluar';
+        const shortJenis = spec.jenis === 'masuk' ? 'MASUK' : 'KELUAR';
+        const orientLabel =
+          item.orientation === 'portrait' ? 'Menghadap Atas-Bawah' : 'Miring Kanan-Kiri';
+
+        let tglDisplay = spec.tanggal;
+        try {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(spec.tanggal)) {
+            const parts = spec.tanggal.split('-');
+            tglDisplay = `${parts[2]}/${parts[1]}/${parts[0]}`;
+          }
+        } catch {}
+
+        doc.setTextColor(0, 0, 0);
+        if (item.labelPlacement === 'right') {
+          // Compact side metadata block next to 145mm frame
+          doc.setFont('times', 'bold');
+          doc.setFontSize(9);
+          doc.text(`No. ${spec.no} (${shortJenis})`, item.labelX, item.labelY);
+          doc.setFont('times', 'normal');
+          doc.setFontSize(8);
+          doc.text(tglDisplay, item.labelX, item.labelY + 4.5);
+          doc.setFont('times', 'bold');
+          doc.setFontSize(8.5);
+          doc.text(formatCurrency(spec.nominal, false), item.labelX, item.labelY + 9);
+          doc.setFont('times', 'normal');
+          doc.setFontSize(7.5);
+          const wrappedKet = doc.splitTextToSize(spec.keterangan || '-', item.labelMaxWidth);
+          doc.text(wrappedKet.slice(0, 5), item.labelX, item.labelY + 13.5);
+        } else if (item.orientation === 'portrait') {
+          // 2-line compact header for narrow 75mm / 105mm portrait frames
+          doc.setFont('times', 'bold');
+          doc.setFontSize(8);
+          doc.text(
+            `No. ${spec.no} | ${tglDisplay} | ${shortJenis}`,
+            item.labelX,
+            item.labelY
+          );
+          doc.setFont('times', 'normal');
+          doc.setFontSize(7.5);
+          const line2Prefix = `${formatCurrency(spec.nominal, false)} — `;
+          const availW = Math.max(15, item.labelMaxWidth);
+          const line2 = doc.splitTextToSize(`${line2Prefix}${spec.keterangan || '-'}`, availW);
+          doc.text(line2[0] || '-', item.labelX, item.labelY + 3.8);
+        } else {
+          // Single-line header above wide landscape frame (145mm / 170mm)
+          doc.setFont('times', 'bold');
+          doc.setFontSize(8);
+          const prefixText = `No. ${spec.no} | ${tglDisplay} | ${shortJenis} | ${formatCurrency(spec.nominal, false)} — `;
+          const prefixWidth = doc.getTextWidth(prefixText);
+          const availKetWidth = Math.max(20, item.labelMaxWidth - prefixWidth);
+          const ketLines = doc.splitTextToSize(spec.keterangan || '-', availKetWidth);
+
+          doc.text(prefixText, item.labelX, item.labelY);
+          doc.setFont('times', 'normal');
+          doc.text(ketLines[0] || '-', item.labelX + prefixWidth, item.labelY);
+        }
+
+        // Exact physical frame rectangle
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.4);
+        doc.rect(item.x, item.y, item.w, item.h, 'S');
+
+        // Subtle centered guide text inside box
+        const centerX = item.x + item.w / 2;
+        const centerYBox = item.y + item.h / 2;
+        doc.setFont('times', 'normal');
+        doc.setFontSize(item.w < 90 ? 7.5 : 8.5);
+        doc.setTextColor(150, 150, 150);
+        const guideTitle =
+          item.w < 90
+            ? `Kuitansi ${shortJenis} No. ${spec.no}`
+            : `Tempelkan Kuitansi ${jenisText} No. ${spec.no}`;
+        doc.text(guideTitle, centerX, centerYBox - 2.5, { align: 'center' });
+        doc.setFontSize(item.w < 90 ? 6.8 : 7.5);
+        doc.text(
+          `(${spec.dimensionLabel})`,
+          centerX,
+          centerYBox + 2.5,
+          { align: 'center' }
+        );
+        doc.text(
+          `[${orientLabel}]`,
+          centerX,
+          centerYBox + 7,
+          { align: 'center' }
+        );
+        doc.setTextColor(0, 0, 0);
+      });
+    });
+  }
+
   const blob = doc.output('blob');
   const url =
     typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
@@ -525,7 +1055,7 @@ export function generateRABPDFBlob(rab: RABRecord): { blob: Blob; url: string; f
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
-    format: 'a4',
+    format: [210, 330],
   });
 
   const kota = rab.kota || 'Kibang Budi Jaya';

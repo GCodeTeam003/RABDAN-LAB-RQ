@@ -18,7 +18,23 @@
         "saldoAkhir": { "type": "number" },
         "trxCount": { "type": "number" },
         "hasLink": { "type": "boolean" },
-        "createdAt": { "type": "string", "maxLength": 100 }
+        "createdAt": { "type": "string", "maxLength": 100 },
+        "mergeBuktiTransaksi": { "type": "boolean" },
+        "rekapMergeGroups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 100 },
+              "keterangan": { "type": "string", "maxLength": 500 },
+              "tanggal": { "type": "string", "maxLength": 50 },
+              "transaksiIds": {
+                "type": "array",
+                "items": { "type": "string", "maxLength": 100 }
+              }
+            }
+          }
+        }
       },
       "required": ["nomor", "bulan", "tahun", "saldoAwal"]
     },

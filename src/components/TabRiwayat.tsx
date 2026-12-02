@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { LABRecord, RABRecord, TransaksiRecord } from '../types';
+import { LABRecord, RABRecord, RekapMergeGroup, TransaksiRecord } from '../types';
 import {
   formatRupiah,
   formatTanggalIndonesia,
@@ -9,14 +9,12 @@ import {
   generateLABPDFBlob,
   generateRABPDFBlob,
   downloadPDFFile,
+  openPDFFile,
 } from '../services/pdfGenerator';
 import {
   RefreshCw,
-  FileText,
   ExternalLink,
   Download,
-  Eye,
-  X,
   Trash2,
   ChevronDown,
   ChevronUp,
@@ -27,9 +25,12 @@ import {
   ArrowUpRight,
   Calendar,
   MessageCircle,
+  Layers,
 } from 'lucide-react';
 import { WhatsAppShareModal, WhatsAppSharePayload } from './WhatsAppShareModal';
+import { GabungRekapModal } from './GabungRekapModal';
 import { buildWhatsAppSummaryMessage } from '../utils/whatsapp';
+import { buildMergedRekapRows } from '../utils/rekapMerge';
 
 interface TabRiwayatProps {
   labList: LABRecord[];
@@ -44,6 +45,11 @@ interface TabRiwayatProps {
   onRequestDeleteTransaksi?: (trx: TransaksiRecord) => void;
   onEditTanggalLAB?: (lab: LABRecord) => void;
   onEditTanggalRAB?: (rab: RABRecord) => void;
+  onUpdateLABRekapMerge?: (
+    updatedLab: LABRecord,
+    groups: RekapMergeGroup[],
+    mergeBuktiTransaksi: boolean
+  ) => Promise<void>;
 }
 
 export const TabRiwayat: React.FC<TabRiwayatProps> = ({
@@ -59,19 +65,13 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
   onRequestDeleteTransaksi,
   onEditTanggalLAB,
   onEditTanggalRAB,
+  onUpdateLABRekapMerge,
 }) => {
   // Segment: 'transaksi' (Default so user sees all transaction history immediately), 'lab', 'rab'
   const [activeSegment, setActiveSegment] = useState<'transaksi' | 'lab' | 'rab'>('transaksi');
   const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [previewPdf, setPreviewPdf] = useState<{
-    type: 'RAB' | 'LAB';
-    title: string;
-    blob: Blob;
-    url: string;
-    filename: string;
-    defaultMessage: string;
-  } | null>(null);
+  const [mergingLabId, setMergingLabId] = useState<string | null>(null);
   const [whatsappShare, setWhatsappShare] = useState<WhatsAppSharePayload | null>(null);
   const createdUrlsRef = useRef<string[]>([]);
 
@@ -136,7 +136,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
   const handleGeneratePDF = (
     type: 'RAB' | 'LAB',
     id: string,
-    mode: 'download' | 'preview' | 'whatsapp' = 'download'
+    mode: 'download' | 'open' | 'whatsapp' = 'download'
   ) => {
     setGeneratingId(id);
     try {
@@ -161,14 +161,8 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
             defaultMessage,
           });
         } else {
-          setPreviewPdf({
-            type: 'RAB',
-            title,
-            blob: pdf.blob,
-            url: pdf.url,
-            filename: pdf.filename,
-            defaultMessage,
-          });
+          openPDFFile(pdf.url);
+          onNotify(`✅ Membuka PDF RAB (${pdf.filename})`, 'success');
         }
       } else {
         const lab = computedLabs.find((l) => l.id === id) || labList.find((l) => l.id === id);
@@ -193,14 +187,8 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
             defaultMessage,
           });
         } else {
-          setPreviewPdf({
-            type: 'LAB',
-            title,
-            blob: pdf.blob,
-            url: pdf.url,
-            filename: pdf.filename,
-            defaultMessage,
-          });
+          openPDFFile(pdf.url);
+          onNotify(`✅ Membuka PDF LAB (${pdf.filename})`, 'success');
         }
       }
     } catch (e: any) {
@@ -433,6 +421,10 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
             computedLabs.map((l) => {
               const isExpanded = expandedId === l.id;
               const matchingTrx = transaksiList.filter((t) => t.idLAB === l.id);
+              const hasMergeGroups = Array.isArray(l.rekapMergeGroups) && l.rekapMergeGroups.length > 0;
+              const mergedRowCount = hasMergeGroups
+                ? buildMergedRekapRows(matchingTrx, l.rekapMergeGroups, l.saldoAwal).length
+                : matchingTrx.length;
 
               return (
                 <div
@@ -441,13 +433,18 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-bold text-slate-800 text-sm sm:text-base">
                           {l.bulan} {l.tahun}
                         </h3>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
                           ✅ PDF Siap
                         </span>
+                        {hasMergeGroups && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-200">
+                            🔗 Rekap Ringkas: {mergedRowCount} baris
+                          </span>
+                        )}
                       </div>
                       <div className="font-mono text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
                         <span>{l.nomor} &bull; {matchingTrx.length} transaksi</span>
@@ -587,11 +584,11 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                     <button
                       type="button"
                       disabled={generatingId === l.id}
-                      onClick={() => handleGeneratePDF('LAB', l.id, 'preview')}
-                      aria-label={`Buka pratinjau PDF LAB ${l.bulan} ${l.tahun}`}
+                      onClick={() => handleGeneratePDF('LAB', l.id, 'open')}
+                      aria-label={`Buka PDF LAB ${l.bulan} ${l.tahun}`}
                       className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       <span>Buka PDF</span>
                     </button>
                     <button
@@ -604,6 +601,21 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>Kirim WhatsApp</span>
                     </button>
+                    {onUpdateLABRekapMerge && (
+                      <button
+                        type="button"
+                        onClick={() => setMergingLabId(l.id)}
+                        aria-label={`Gabung transaksi Rekapitulasi LAB ${l.bulan} ${l.tahun}`}
+                        className="col-span-2 py-2 px-3 bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 font-semibold rounded-xl text-xs sm:text-sm shadow-2xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Layers className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                        <span>
+                          {hasMergeGroups
+                            ? `Atur Gabung Transaksi Rekap (${mergedRowCount} baris dari ${matchingTrx.length} trx)`
+                            : 'Gabung Transaksi Rekapitulasi (Hemat Halaman)'}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -723,11 +735,11 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                     <button
                       type="button"
                       disabled={generatingId === r.id}
-                      onClick={() => handleGeneratePDF('RAB', r.id, 'preview')}
-                      aria-label={`Buka pratinjau PDF RAB ${r.bulan} ${r.tahun}`}
+                      onClick={() => handleGeneratePDF('RAB', r.id, 'open')}
+                      aria-label={`Buka PDF RAB ${r.bulan} ${r.tahun}`}
                       className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
-                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       <span>Buka PDF</span>
                     </button>
                     <button
@@ -748,82 +760,24 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
         </div>
       )}
 
-      {/* Modal Pratinjau & Unduh PDF */}
-      {previewPdf && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pdf-preview-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/70 backdrop-blur-xs"
-        >
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl h-[88vh] flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50">
-              <div className="flex items-center gap-2 min-w-0">
-                <FileText className="w-4 h-4 text-emerald-700 shrink-0" />
-                <div className="min-w-0">
-                  <h3 id="pdf-preview-title" className="text-sm font-bold text-slate-900 truncate">
-                    {previewPdf.title}
-                  </h3>
-                  <p className="text-[11px] text-slate-500 truncate">{previewPdf.filename}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const current = previewPdf;
-                    setPreviewPdf(null);
-                    if (current) setWhatsappShare(current);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Kirim WhatsApp</span>
-                  <span className="sm:hidden">WA</span>
-                </button>
-                <a
-                  href={previewPdf.url}
-                  download={previewPdf.filename}
-                  onClick={() => onNotify(`✅ Mengunduh ${previewPdf.filename}`, 'success')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Unduh PDF</span>
-                </a>
-                <a
-                  href={previewPdf.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Tab Baru</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPreviewPdf(null)}
-                  aria-label="Tutup pratinjau PDF"
-                  className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 bg-slate-100 p-2 sm:p-3 overflow-hidden">
-              <iframe
-                src={previewPdf.url}
-                title={previewPdf.title}
-                className="w-full h-full border border-slate-200 rounded-xl bg-white"
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Modal Kirim PDF ke WhatsApp */}
       <WhatsAppShareModal
         payload={whatsappShare}
         onClose={() => setWhatsappShare(null)}
+        onNotify={onNotify}
+      />
+
+      {/* Modal Gabung Transaksi Rekapitulasi LAB */}
+      <GabungRekapModal
+        isOpen={!!mergingLabId}
+        lab={computedLabs.find((l) => l.id === mergingLabId) || null}
+        transactions={transaksiList}
+        onClose={() => setMergingLabId(null)}
+        onSave={async (updatedLab, groups, mergeBukti) => {
+          if (onUpdateLABRekapMerge) {
+            await onUpdateLABRekapMerge(updatedLab, groups, mergeBukti);
+          }
+        }}
         onNotify={onNotify}
       />
     </div>

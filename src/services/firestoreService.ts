@@ -181,6 +181,17 @@ export function subscribeToFirestoreData(
 export async function saveFirestoreLAB(lab: LABRecord): Promise<void> {
   const docRef = doc(db, LAB_COLLECTION, lab.id);
   try {
+    const cleanGroups = Array.isArray(lab.rekapMergeGroups)
+      ? lab.rekapMergeGroups
+          .filter((g) => g && g.id && Array.isArray(g.transaksiIds) && g.transaksiIds.length > 0)
+          .map((g) => ({
+            id: String(g.id).slice(0, 100),
+            keterangan: String(g.keterangan || '').slice(0, 500),
+            ...(g.tanggal ? { tanggal: String(g.tanggal).slice(0, 50) } : {}),
+            transaksiIds: g.transaksiIds.map((tid) => String(tid).slice(0, 100)),
+          }))
+      : [];
+
     await setDoc(docRef, {
       nomor: lab.nomor || '',
       bulan: lab.bulan || '',
@@ -196,6 +207,8 @@ export async function saveFirestoreLAB(lab: LABRecord): Promise<void> {
       trxCount: Number(lab.trxCount) || 0,
       hasLink: !!lab.hasLink,
       createdAt: lab.createdAt || new Date().toISOString(),
+      mergeBuktiTransaksi: lab.mergeBuktiTransaksi !== false,
+      rekapMergeGroups: cleanGroups,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${LAB_COLLECTION}/${lab.id}`);

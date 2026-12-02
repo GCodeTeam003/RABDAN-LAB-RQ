@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildMergedRekapRows,
+  suggestDuplicateMergeGroups,
+  formatCompactDateDisplay,
+} from './rekapMerge';
+import { RekapMergeGroup, TransaksiRecord } from '../types';
+
+const sampleTrx: TransaksiRecord[] = [
+  { id: 't1', idLAB: 'lab1', tanggal: '2026-11-02', keterangan: 'Uang masuk', masuk: 9453000, keluar: 0 },
+  { id: 't2', idLAB: 'lab1', tanggal: '2026-11-02', keterangan: 'Belanja Dapur', masuk: 0, keluar: 1000000 },
+  { id: 't3', idLAB: 'lab1', tanggal: '2026-11-02', keterangan: 'Konsumsi kajian malam senin', masuk: 0, keluar: 108000 },
+  { id: 't4', idLAB: 'lab1', tanggal: '2026-11-09', keterangan: 'Belanja Dapur', masuk: 0, keluar: 1000000 },
+  { id: 't5', idLAB: 'lab1', tanggal: '2026-11-15', keterangan: 'Konsumsi kajian Malam Senin', masuk: 0, keluar: 120000 },
+  { id: 't6', idLAB: 'lab1', tanggal: '2026-11-28', keterangan: 'Uang Masuk', masuk: 2500000, keluar: 0 },
+  { id: 't7', idLAB: 'lab1', tanggal: '2026-11-28', keterangan: 'Belanja Dapur', masuk: 0, keluar: 1000000 },
+];
+
+test('formatCompactDateDisplay formats single date, same-month range, and override date', () => {
+  assert.equal(formatCompactDateDisplay(['2026-11-02']), '02/11/2026');
+  assert.equal(formatCompactDateDisplay(['2026-11-02', '2026-11-28']), '02-28/11/26');
+  assert.equal(formatCompactDateDisplay(['2026-11-02', '2026-12-05']), '02/11-05/12/26');
+  assert.equal(formatCompactDateDisplay(['2026-11-02', '2026-11-28'], '2026-11-30'), '30/11/2026');
+});
+
+test('suggestDuplicateMergeGroups detects case-insensitive duplicate descriptions without mutating transactions', () => {
+  const groups = suggestDuplicateMergeGroups(sampleTrx);
+  assert.equal(groups.length, 3);
+
+  const labels = groups.map((g) => g.keterangan);
+  assert.ok(labels.some((l) => l === 'Uang masuk (2x)'));
+  assert.ok(labels.some((l) => l === 'Belanja Dapur (3x)'));
+  assert.ok(labels.some((l) => l === 'Konsumsi kajian malam senin (2x)'));
+});
+
+test('buildMergedRekapRows reduces row count while preserving exact Masuk, Keluar, and Saldo Akhir', () => {
+  const groups: RekapMergeGroup[] = suggestDuplicateMergeGroups(sampleTrx);
+  const saldoAwal = 500000;
+
+  const unmerged = buildMergedRekapRows(sampleTrx, [], saldoAwal);
+  const merged = buildMergedRekapRows(sampleTrx, groups, saldoAwal);
+
+  assert.equal(unmerged.length, 7);
+  assert.equal(merged.length, 3);
+
+  const sumMasukUnmerged = unmerged.reduce((s, r) => s + r.masuk, 0);
+  const sumKeluarUnmerged = unmerged.reduce((s, r) => s + r.keluar, 0);
+  const sumMasukMerged = merged.reduce((s, r) => s + r.masuk, 0);
+  const sumKeluarMerged = merged.reduce((s, r) => s + r.keluar, 0);
+
+  assert.equal(sumMasukMerged, sumMasukUnmerged);
+  assert.equal(sumKeluarMerged, sumKeluarUnmerged);
+  assert.equal(
+    merged[merged.length - 1].runningSaldo,
+    unmerged[unmerged.length - 1].runningSaldo
+  );
+
+  // Verify sequential numbering 1..3 and sourceTransactions remain intact
+  assert.deepEqual(merged.map((r) => r.no), [1, 2, 3]);
+  const dapurRow = merged.find((r) => r.keterangan.includes('Belanja Dapur'));
+  assert.ok(dapurRow);
+  assert.equal(dapurRow.keluar, 3000000);
+  assert.equal(dapurRow.sourceTransactions.length, 3);
+  assert.equal(dapurRow.tanggalDisplay, '02-28/11/26');
+});
+
+test('buildMergedRekapRows deduplicates overlapping IDs and ignores deleted IDs safely', () => {
+  const overlappingGroups: RekapMergeGroup[] = [
+    { id: 'g1', keterangan: 'Gabung A', transaksiIds: ['t2', 't4', 'missing-id'] },
+    { id: 'g2', keterangan: 'Gabung B', transaksiIds: ['t4', 't7'] },
+  ];
+
+  const rows = buildMergedRekapRows(sampleTrx, overlappingGroups, 0);
+  const totalKeluar = rows.reduce((s, r) => s + r.keluar, 0);
+  const expectedKeluar = sampleTrx.reduce((s, t) => s + t.keluar, 0);
+
+  assert.equal(totalKeluar, expectedKeluar);
+  const rowA = rows.find((r) => r.id === 'g1');
+  const rowB = rows.find((r) => r.id === 'g2');
+  assert.equal(rowA?.keluar, 2000000);
+  assert.equal(rowB?.keluar, 1000000);
+});
