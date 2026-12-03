@@ -120,6 +120,69 @@ export function getLabMonthDateOptions(
   };
 }
 
+export interface LabCalendarCell {
+  day: number | null;
+  isoDate: string | null;
+}
+
+export interface LabCalendarMonth {
+  year: number;
+  monthNumber: number;
+  monthName: string;
+  label: string;
+  weeks: LabCalendarCell[][];
+}
+
+/**
+ * Builds 7-column (Min..Sab) calendar grids strictly for the LAB's month(s) and year.
+ */
+export function buildLabCalendarMonths(
+  bulan: string,
+  tahun: number | string
+): LabCalendarMonth[] {
+  const info = getLabMonthDateOptions(bulan, tahun);
+  if (info.options.length === 0) return [];
+
+  const byMonth = new Map<number, LabMonthDateOption[]>();
+  info.options.forEach((opt) => {
+    const list = byMonth.get(opt.monthNumber) || [];
+    list.push(opt);
+    byMonth.set(opt.monthNumber, list);
+  });
+
+  const months: LabCalendarMonth[] = [];
+  byMonth.forEach((opts, monthNumber) => {
+    const firstWeekday = new Date(info.year, monthNumber - 1, 1).getDay(); // 0=Sun..6=Sat
+    const cells: LabCalendarCell[] = [];
+
+    for (let i = 0; i < firstWeekday; i++) {
+      cells.push({ day: null, isoDate: null });
+    }
+    opts.forEach((opt) => {
+      cells.push({ day: opt.day, isoDate: opt.value });
+    });
+    while (cells.length % 7 !== 0) {
+      cells.push({ day: null, isoDate: null });
+    }
+
+    const weeks: LabCalendarCell[][] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      weeks.push(cells.slice(i, i + 7));
+    }
+
+    const monthName = opts[0].monthName;
+    months.push({
+      year: info.year,
+      monthNumber,
+      monthName,
+      label: `${monthName} ${info.year}`,
+      weeks,
+    });
+  });
+
+  return months;
+}
+
 /**
  * Validates that an optional merge override date belongs to the target LAB's month & year.
  * Empty values are allowed because Tanggal Tampil is optional.

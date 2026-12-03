@@ -5,6 +5,7 @@ import {
   suggestDuplicateMergeGroups,
   formatCompactDateDisplay,
   getLabMonthDateOptions,
+  buildLabCalendarMonths,
   isDateInLabPeriod,
 } from './rekapMerge';
 import { RekapMergeGroup, TransaksiRecord } from '../types';
@@ -106,6 +107,25 @@ test('getLabMonthDateOptions constrains Tanggal Tampil choices strictly to LAB m
   assert.equal(range.minDate, '2026-01-01');
   assert.equal(range.maxDate, '2026-03-31');
   assert.equal(range.options.length, 90);
+});
+
+test('buildLabCalendarMonths builds accurate 7-column calendar grids locked to LAB month', () => {
+  // Dec 1, 2026 is Tuesday (index 2: Min=0, Sen=1, Sel=2)
+  const decCal = buildLabCalendarMonths('Desember', 2026);
+  assert.equal(decCal.length, 1);
+  assert.equal(decCal[0].label, 'Desember 2026');
+  assert.equal(decCal[0].weeks[0].length, 7);
+  assert.equal(decCal[0].weeks[0][0].day, null);
+  assert.equal(decCal[0].weeks[0][1].day, null);
+  assert.equal(decCal[0].weeks[0][2].day, 1);
+  assert.equal(decCal[0].weeks[0][2].isoDate, '2026-12-01');
+
+  const rangeCal = buildLabCalendarMonths('Januari - Maret', 2026);
+  assert.equal(rangeCal.length, 3);
+  assert.deepEqual(
+    rangeCal.map((m) => m.monthName),
+    ['Januari', 'Februari', 'Maret']
+  );
 });
 
 test('isDateInLabPeriod validates empty optional dates, accepts in-month dates, and rejects wrong month/year', () => {

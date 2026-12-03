@@ -5,6 +5,7 @@ import {
   buildMergedRekapRows,
   suggestDuplicateMergeGroups,
   getLabMonthDateOptions,
+  buildLabCalendarMonths,
   isDateInLabPeriod,
 } from '../utils/rekapMerge';
 import {
@@ -20,6 +21,9 @@ import {
   Table,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
 } from 'lucide-react';
 
 interface GabungRekapModalProps {
@@ -51,6 +55,8 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeView, setActiveView] = useState<'select' | 'preview'>('select');
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
+  const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
+  const [calendarMonthIdx, setCalendarMonthIdx] = useState<number>(0);
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
   const sortedLabTransactions = useMemo(() => {
@@ -72,6 +78,8 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
       setSearchQuery('');
       setActiveView('select');
       setExpandedGroupId(null);
+      setIsDatePickerOpen(false);
+      setCalendarMonthIdx(0);
     }
     // Initialize only when modal opens or targets a different LAB ID;
     // ignore background polling/Firestore updates of the same LAB object.
@@ -127,7 +135,15 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     return getLabMonthDateOptions(lab.bulan, lab.tahun);
   }, [lab]);
 
+  const calendarMonths = useMemo(() => {
+    if (!lab) return [];
+    return buildLabCalendarMonths(lab.bulan, lab.tahun);
+  }, [lab]);
+
   if (!isOpen || !lab) return null;
+
+  const activeCalendarMonth =
+    calendarMonths[Math.min(calendarMonthIdx, Math.max(0, calendarMonths.length - 1))] || null;
 
   const toggleSelect = (id: string) => {
     const nextIds = selectedIds.includes(id)
@@ -140,6 +156,7 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     if (nextSelected.length < 2) {
       setCustomKeterangan('');
       setCustomTanggal('');
+      setIsDatePickerOpen(false);
       return;
     }
 
@@ -199,6 +216,7 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     setSelectedIds([]);
     setCustomKeterangan('');
     setCustomTanggal('');
+    setIsDatePickerOpen(false);
     onNotify(`✅ ${selectedTransactions.length} transaksi digabungkan menjadi "${label}"`, 'success');
   };
 
@@ -634,20 +652,35 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                 >
                   Tanggal Tampil (Opsional)
                 </label>
-                {labMonthInfo.options.length > 0 ? (
-                  <select
+                {calendarMonths.length > 0 ? (
+                  <button
                     id="gabung-custom-tanggal"
-                    value={customTanggal}
-                    onChange={(e) => setCustomTanggal(e.target.value)}
-                    className="w-full min-h-[42px] px-2.5 py-1.5 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500"
+                    type="button"
+                    onClick={() => {
+                      if (customTanggal) {
+                        const foundIdx = calendarMonths.findIndex((m) =>
+                          m.weeks.some((w) => w.some((c) => c.isoDate === customTanggal))
+                        );
+                        if (foundIdx >= 0) setCalendarMonthIdx(foundIdx);
+                      }
+                      setIsDatePickerOpen(true);
+                    }}
+                    className="w-full min-h-[42px] px-3 py-1.5 text-sm rounded-xl border border-slate-300 bg-white hover:border-emerald-500 focus:outline-none focus:border-emerald-500 flex items-center justify-between gap-2 text-left cursor-pointer"
                   >
-                    <option value="">Otomatis ({lab.bulan} {lab.tahun})</option>
-                    {labMonthInfo.options.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Calendar className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span
+                        className={`truncate ${
+                          customTanggal ? 'text-slate-900 font-semibold' : 'text-slate-600'
+                        }`}
+                      >
+                        {customTanggal
+                          ? formatTanggalIndonesia(customTanggal)
+                          : `Otomatis (${lab.bulan} ${lab.tahun})`}
+                      </span>
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                  </button>
                 ) : (
                   <input
                     id="gabung-custom-tanggal"
@@ -665,7 +698,10 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedIds([])}
+                onClick={() => {
+                  setSelectedIds([]);
+                  setIsDatePickerOpen(false);
+                }}
                 className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl cursor-pointer whitespace-nowrap"
               >
                 Batal Pilih
@@ -700,6 +736,130 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Calendar Date Picker Overlay (locked to LAB month & year) */}
+      {isDatePickerOpen && activeCalendarMonth && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Pilih Tanggal Tampil ${activeCalendarMonth.label}`}
+          onClick={() => setIsDatePickerOpen(false)}
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/45"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full sm:max-w-xs rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 p-4 space-y-3"
+          >
+            {/* Mobile grab bar */}
+            <div className="sm:hidden flex justify-center -mt-1">
+              <div className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+            </div>
+
+            {/* Calendar Header */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                {calendarMonths.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={calendarMonthIdx === 0}
+                    onClick={() => setCalendarMonthIdx((i) => Math.max(0, i - 1))}
+                    aria-label="Bulan sebelumnya"
+                    className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                )}
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate px-1">
+                  {activeCalendarMonth.label}
+                </h3>
+                {calendarMonths.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={calendarMonthIdx >= calendarMonths.length - 1}
+                    onClick={() =>
+                      setCalendarMonthIdx((i) => Math.min(calendarMonths.length - 1, i + 1))
+                    }
+                    aria-label="Bulan berikutnya"
+                    className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsDatePickerOpen(false)}
+                aria-label="Tutup kalender"
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Weekday Names */}
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-bold">
+              <span className="py-1 text-rose-600">Min</span>
+              <span className="py-1 text-slate-500">Sen</span>
+              <span className="py-1 text-slate-500">Sel</span>
+              <span className="py-1 text-slate-500">Rab</span>
+              <span className="py-1 text-slate-500">Kam</span>
+              <span className="py-1 text-slate-500">Jum</span>
+              <span className="py-1 text-slate-500">Sab</span>
+            </div>
+
+            {/* Day Grid */}
+            <div className="grid grid-cols-7 gap-1 tabular-nums">
+              {activeCalendarMonth.weeks.flat().map((cell, idx) => {
+                if (!cell.day || !cell.isoDate) {
+                  return <div key={`empty-${idx}`} className="h-10" aria-hidden="true" />;
+                }
+                const isSelected = customTanggal === cell.isoDate;
+                return (
+                  <button
+                    key={cell.isoDate}
+                    type="button"
+                    aria-label={`${cell.day} ${activeCalendarMonth.label}`}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setCustomTanggal(cell.isoDate!);
+                      setIsDatePickerOpen(false);
+                    }}
+                    className={`min-h-[42px] w-full rounded-xl text-sm font-semibold flex items-center justify-center transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white shadow-xs font-bold'
+                        : 'bg-slate-50 text-slate-800 hover:bg-emerald-50 hover:text-emerald-800 active:bg-emerald-100'
+                    }`}
+                  >
+                    {cell.day}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Calendar Footer */}
+            <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomTanggal('');
+                  setIsDatePickerOpen(false);
+                }}
+                className="flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 cursor-pointer whitespace-nowrap"
+              >
+                Otomatis (Sesuai Tgl)
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsDatePickerOpen(false)}
+                className="min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
