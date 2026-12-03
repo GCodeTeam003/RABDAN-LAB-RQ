@@ -1384,6 +1384,23 @@ export function generateRABPDFBlob(rab: RABRecord): { blob: Blob; url: string; f
 
   let totalRAB = 0;
   rab.items.forEach((item, idx) => {
+    if (y > 300) {
+      doc.addPage();
+      y = 25;
+      doc.rect(rabCols[0], y, rabCols[3] - rabCols[0], rabRowH, 'S');
+      for (let i = 1; i < rabCols.length - 1; i++) {
+        doc.line(rabCols[i], y, rabCols[i], y + rabRowH);
+      }
+      doc.setFont('times', 'bold');
+      doc.setFontSize(9.5);
+      doc.text('No', (rabCols[0] + rabCols[1]) / 2, y + 5.2, { align: 'center' });
+      doc.text('Rincian Kebutuhan', (rabCols[1] + rabCols[2]) / 2, y + 5.2, { align: 'center' });
+      doc.text('Jumlah', (rabCols[2] + rabCols[3]) / 2, y + 5.2, { align: 'center' });
+      y += rabRowH;
+      doc.setFont('times', 'normal');
+      doc.setFontSize(9);
+    }
+
     const jml = Number(item.jumlah) || 0;
     totalRAB += jml;
 
@@ -1393,7 +1410,8 @@ export function generateRABPDFBlob(rab: RABRecord): { blob: Blob; url: string; f
     }
 
     doc.text(String(idx + 1), (rabCols[0] + rabCols[1]) / 2, y + 5.2, { align: 'center' });
-    doc.text(item.rincian || '-', rabCols[1] + 3, y + 5.2);
+    const fittedRincian = doc.splitTextToSize(item.rincian || '-', rabCols[2] - rabCols[1] - 5);
+    doc.text(fittedRincian[0] || '-', rabCols[1] + 3, y + 5.2);
     doc.text(formatCurrency(jml, false), rabCols[2] + 3, y + 5.2);
 
     y += rabRowH;

@@ -240,20 +240,34 @@ export async function saveFirestoreTransaksi(trx: TransaksiRecord): Promise<void
 export async function saveFirestoreRAB(rab: RABRecord): Promise<void> {
   const docRef = doc(db, RAB_COLLECTION, rab.id);
   try {
+    const cleanItems = Array.isArray(rab.items)
+      ? rab.items
+          .filter((item) => item && String(item.rincian ?? '').trim().length > 0)
+          .map((item, idx) => ({
+            id: String(item.id || `item-${idx + 1}`).slice(0, 100),
+            rincian: String(item.rincian || '').trim().slice(0, 300),
+            jumlah: Math.max(0, Math.round(Number(item.jumlah) || 0)),
+          }))
+      : [];
+    const computedTotal =
+      cleanItems.length > 0
+        ? cleanItems.reduce((acc, item) => acc + item.jumlah, 0)
+        : Math.max(0, Math.round(Number(rab.total) || 0));
+
     await setDoc(docRef, {
-      nomor: rab.nomor || '',
-      bulan: rab.bulan || '',
+      nomor: String(rab.nomor || '').slice(0, 100),
+      bulan: String(rab.bulan || '').slice(0, 50),
       tahun: Number(rab.tahun) || new Date().getFullYear(),
-      tanggal: rab.tanggal || '',
-      kota: rab.kota || 'Kibang Budi Jaya',
-      ketuaRQ: rab.ketuaRQ || 'AL MUTAQIN',
-      bendaharaRQ: rab.bendaharaRQ || 'HAMIDAH FAUZIYAH',
-      ketuaYayasan: rab.ketuaYayasan || 'H. AHMAD RIFAI, M.Pd.',
-      total: Number(rab.total) || 0,
-      itemCount: Number(rab.itemCount) || (rab.items ? rab.items.length : 0),
-      items: rab.items || [],
+      tanggal: String(rab.tanggal || '').slice(0, 50),
+      kota: String(rab.kota || 'Kibang Budi Jaya').slice(0, 100),
+      ketuaRQ: String(rab.ketuaRQ || 'AL MUTAQIN').slice(0, 100),
+      bendaharaRQ: String(rab.bendaharaRQ || 'HAMIDAH FAUZIYAH').slice(0, 100),
+      ketuaYayasan: String(rab.ketuaYayasan || 'SURYADI').slice(0, 100),
+      total: computedTotal,
+      itemCount: cleanItems.length > 0 ? cleanItems.length : Number(rab.itemCount) || 0,
+      items: cleanItems,
       hasLink: !!rab.hasLink,
-      createdAt: rab.createdAt || new Date().toISOString(),
+      createdAt: String(rab.createdAt || new Date().toISOString()).slice(0, 100),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `${RAB_COLLECTION}/${rab.id}`);

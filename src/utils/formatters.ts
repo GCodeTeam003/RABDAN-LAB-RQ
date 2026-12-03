@@ -162,3 +162,63 @@ export function formatTanggalSurat(kota: string, isoDateStr: string): string {
   const dateFormatted = formatTanggalIndonesia(isoDateStr);
   return dateFormatted ? `${city}, ${dateFormatted}` : city;
 }
+
+/**
+ * Validates Daftar Anggaran Rincian items before saving an edited or new RAB.
+ * Returns a clean normalized list or an error string.
+ */
+export function validateRABItems(
+  items: Array<{ id?: string; rincian?: string; jumlah?: number | string }>
+): { ok: true; cleanItems: Array<{ id: string; rincian: string; jumlah: number }> } | { ok: false; error: string } {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { ok: false, error: 'Minimal harus ada 1 item pada Daftar Anggaran Rincian.' };
+  }
+
+  const cleanItems: Array<{ id: string; rincian: string; jumlah: number }> = [];
+  for (let i = 0; i < items.length; i++) {
+    const raw = items[i];
+    const rincian = String(raw?.rincian ?? '').trim();
+    const jumlah = Math.round(parseNumber(raw?.jumlah));
+    if (!rincian) {
+      return { ok: false, error: `Item #${i + 1}: Rincian kebutuhan belum diisi.` };
+    }
+    if (rincian.length > 300) {
+      return { ok: false, error: `Item #${i + 1}: Rincian maksimal 300 karakter.` };
+    }
+    if (!Number.isFinite(jumlah) || jumlah <= 0) {
+      return { ok: false, error: `Item #${i + 1}: Jumlah anggaran harus lebih dari Rp 0.` };
+    }
+    cleanItems.push({
+      id: String(raw?.id || `rab-item-${i + 1}-${Date.now()}`).slice(0, 100),
+      rincian,
+      jumlah,
+    });
+  }
+
+  return { ok: true, cleanItems };
+}
+
+/**
+ * Returns an updated RABRecord with recalculated total and itemCount from edited Daftar Anggaran Rincian.
+ */
+export function computeUpdatedRABRecord<
+  T extends {
+    items: Array<{ id: string; rincian: string; jumlah: number }>;
+    total: number;
+    itemCount: number;
+  }
+>(
+  rab: T,
+  cleanItems: Array<{ id: string; rincian: string; jumlah: number }>,
+  metadataOverrides?: Partial<T>
+): T {
+  const total = calculateRABTotal(cleanItems);
+  return {
+    ...rab,
+    ...(metadataOverrides || {}),
+    items: cleanItems,
+    itemCount: cleanItems.length,
+    total,
+  };
+}
+

@@ -9,6 +9,8 @@ import {
   computeLABRecord,
   formatTanggalIndonesia,
   formatTanggalSurat,
+  validateRABItems,
+  computeUpdatedRABRecord,
 } from './formatters';
 
 test('getRomanMonth converts month names and indices correctly', () => {
@@ -101,4 +103,53 @@ test('formatTanggalSurat combines city and formatted Indonesian date', () => {
     'Tulang Bawang Barat, 1 Januari 2025'
   );
   assert.equal(formatTanggalSurat('', '2026-11-08'), 'Kibang Budi Jaya, 8 November 2026');
+});
+
+test('validateRABItems rejects empty/invalid rows and normalizes valid items', () => {
+  const emptyRes = validateRABItems([]);
+  assert.equal(emptyRes.ok, false);
+
+  const blankName = validateRABItems([{ id: '1', rincian: '   ', jumlah: 50000 }]);
+  assert.equal(blankName.ok, false);
+
+  const zeroAmt = validateRABItems([{ id: '1', rincian: 'ATK', jumlah: 0 }]);
+  assert.equal(zeroAmt.ok, false);
+
+  const valid = validateRABItems([
+    { id: 'i1', rincian: '  Belanja Dapur  ', jumlah: 4500000 },
+    { id: 'i2', rincian: 'Listrik', jumlah: '550000' },
+  ]);
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.cleanItems.length, 2);
+    assert.equal(valid.cleanItems[0].rincian, 'Belanja Dapur');
+    assert.equal(valid.cleanItems[1].jumlah, 550000);
+  }
+});
+
+test('computeUpdatedRABRecord recalculates total and itemCount accurately', () => {
+  const original = {
+    id: 'rab-1',
+    nomor: '001/YMU/RQ/XI/2026',
+    bulan: 'November',
+    tahun: 2026,
+    total: 5000000,
+    itemCount: 1,
+    items: [{ id: 'i1', rincian: 'Belanja Dapur', jumlah: 5000000 }],
+  };
+  const nextItems = [
+    { id: 'i1', rincian: 'Belanja Dapur', jumlah: 4200000 },
+    { id: 'i2', rincian: 'Tagihan Listrik', jumlah: 600000 },
+    { id: 'i3', rincian: 'Air Minum', jumlah: 200000 },
+  ];
+  const updated = computeUpdatedRABRecord(original, nextItems);
+  assert.equal(updated.itemCount, 3);
+  assert.equal(updated.total, 5000000);
+  assert.equal(updated.items.length, 3);
+
+  const updated2 = computeUpdatedRABRecord(original, [
+    { id: 'i1', rincian: 'Belanja Dapur', jumlah: 3500000 },
+  ]);
+  assert.equal(updated2.itemCount, 1);
+  assert.equal(updated2.total, 3500000);
 });

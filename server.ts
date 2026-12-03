@@ -402,9 +402,18 @@ app.post('/api/rab', async (req: Request, res: Response) => {
   const existingIdx = rab.id ? db.rabList.findIndex((r) => r.id === rab.id) : -1;
   const existingRab = existingIdx >= 0 ? db.rabList[existingIdx] : null;
 
+  const cleanItems = Array.isArray(rab.items) ? rab.items : (existingRab?.items || []);
+  const computedTotal =
+    cleanItems.length > 0
+      ? cleanItems.reduce((acc: number, it: any) => acc + (Number(it?.jumlah) || 0), 0)
+      : Number(rab.total) || 0;
+
   const newRAB = {
     ...(existingRab || {}),
     ...rab,
+    items: cleanItems,
+    itemCount: cleanItems.length,
+    total: computedTotal,
     id: rab.id || 'rab-' + Date.now(),
     hasLink: true,
     createdAt: rab.createdAt || existingRab?.createdAt || new Date().toISOString(),
@@ -419,7 +428,7 @@ app.post('/api/rab', async (req: Request, res: Response) => {
   db.sheetConfig.lastSyncedAt = new Date().toISOString();
   writeDb(db);
 
-  syncToGoogleSheetWebhook('submitRAB', newRAB);
+  syncToGoogleSheetWebhook(existingIdx >= 0 ? 'editRAB' : 'submitRAB', newRAB);
 
   res.json({ ok: true, rab: newRAB });
 });

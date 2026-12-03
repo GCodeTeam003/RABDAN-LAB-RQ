@@ -11,6 +11,7 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { UnauthorizedDomainModal } from './components/UnauthorizedDomainModal';
 import { EditTransaksiModal } from './components/EditTransaksiModal';
 import { EditTanggalSuratModal } from './components/EditTanggalSuratModal';
+import { EditRABModal } from './components/EditRABModal';
 import { FinancialSummaryBanner } from './components/FinancialSummaryBanner';
 import { LABRecord, RABRecord, RekapMergeGroup, TransaksiRecord } from './types';
 import { computeLABRecord } from './utils/formatters';
@@ -55,6 +56,7 @@ export default function App() {
   const [transaksiList, setTransaksiList] = useState<TransaksiRecord[]>([]);
   const [editingTrx, setEditingTrx] = useState<TransaksiRecord | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
+  const [editingRAB, setEditingRAB] = useState<RABRecord | null>(null);
   const [editingTanggalSurat, setEditingTanggalSurat] = useState<{
     type: 'LAB' | 'RAB';
     item: LABRecord | RABRecord;
@@ -406,6 +408,16 @@ export default function App() {
     showToast('Transaksi berhasil diperbarui', 'success');
   };
 
+  const handleSaveEditRAB = async (updatedRAB: RABRecord) => {
+    setRabList((prev) => prev.map((r) => (r.id === updatedRAB.id ? updatedRAB : r)));
+    await updateExistingRAB(updatedRAB);
+    await loadSharedData(true);
+    showToast(
+      `✅ Daftar Anggaran Rincian RAB ${updatedRAB.bulan} ${updatedRAB.tahun} berhasil diperbarui (${updatedRAB.itemCount} item)`,
+      'success'
+    );
+  };
+
   const handleSaveEditTanggalSurat = async (
     type: 'LAB' | 'RAB',
     updatedItem: LABRecord | RABRecord,
@@ -589,6 +601,7 @@ export default function App() {
               onSubmitRAB={handleSubmitRAB}
               onNotify={showToast}
               onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
+              onEditRAB={(rab) => setEditingRAB(rab)}
             />
           )}
 
@@ -606,6 +619,7 @@ export default function App() {
               onRequestDeleteTransaksi={handleRequestDeleteTransaksi}
               onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
               onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
+              onEditRAB={(rab) => setEditingRAB(rab)}
               onUpdateLABRekapMerge={handleSaveLABRekapMerge}
             />
           )}
@@ -680,6 +694,14 @@ export default function App() {
         onClose={() => setEditingTanggalSurat(null)}
         target={editingTanggalSurat}
         onSave={handleSaveEditTanggalSurat}
+        onNotify={showToast}
+      />
+
+      <EditRABModal
+        isOpen={!!editingRAB}
+        onClose={() => setEditingRAB(null)}
+        rab={editingRAB ? (rabList.find((r) => r.id === editingRAB.id) || editingRAB) : null}
+        onSave={handleSaveEditRAB}
         onNotify={showToast}
       />
 

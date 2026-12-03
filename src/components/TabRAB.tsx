@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { BULAN_NAMES, formatNomorSurat, formatRupiah, calculateRABTotal } from '../utils/formatters';
 import { RABRecord, RABItem } from '../types';
 import { generateRABPDFBlob } from '../services/pdfGenerator';
-import { Sparkles, Plus, Trash2, ExternalLink, Calendar } from 'lucide-react';
+import { Sparkles, Plus, Trash2, ExternalLink, Edit3 } from 'lucide-react';
 
 interface TabRABProps {
   rabList: RABRecord[];
   onSubmitRAB: (data: Omit<RABRecord, 'id' | 'hasLink'>) => Promise<RABRecord>;
   onNotify: (msg: string, type?: 'success' | 'error') => void;
   onEditTanggalRAB?: (rab: RABRecord) => void;
+  onEditRAB?: (rab: RABRecord) => void;
 }
 
 export const TabRAB: React.FC<TabRABProps> = ({
@@ -16,6 +17,7 @@ export const TabRAB: React.FC<TabRABProps> = ({
   onSubmitRAB,
   onNotify,
   onEditTanggalRAB,
+  onEditRAB,
 }) => {
   const now = new Date();
   const currentMonthName = BULAN_NAMES[now.getMonth()];
@@ -412,6 +414,19 @@ export const TabRAB: React.FC<TabRABProps> = ({
                 title="Ubah tanggal surat yang tertera di PDF RAB"
               >
                 <span>📅 Ubah Tanggal PDF</span>
+              </button>
+            )}
+            {resultCard.rab && onEditRAB && (
+              <button
+                type="button"
+                onClick={() =>
+                  onEditRAB(rabList.find((r) => r.id === resultCard.rab!.id) || resultCard.rab!)
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 text-xs font-semibold rounded-lg shadow-xs transition-colors min-h-[42px] cursor-pointer"
+                title="Ubah Daftar Anggaran Rincian RAB"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-indigo-700" />
+                <span>Ubah Daftar Anggaran</span>
               </button>
             )}
           </div>
