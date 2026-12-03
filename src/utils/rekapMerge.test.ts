@@ -4,6 +4,8 @@ import {
   buildMergedRekapRows,
   suggestDuplicateMergeGroups,
   formatCompactDateDisplay,
+  getLabMonthDateOptions,
+  isDateInLabPeriod,
 } from './rekapMerge';
 import { RekapMergeGroup, TransaksiRecord } from '../types';
 
@@ -80,4 +82,36 @@ test('buildMergedRekapRows deduplicates overlapping IDs and ignores deleted IDs 
   const rowB = rows.find((r) => r.id === 'g2');
   assert.equal(rowA?.keluar, 2000000);
   assert.equal(rowB?.keluar, 1000000);
+});
+
+test('getLabMonthDateOptions constrains Tanggal Tampil choices strictly to LAB month and year', () => {
+  const nov = getLabMonthDateOptions('November', 2026);
+  assert.equal(nov.isSingleMonth, true);
+  assert.equal(nov.minDate, '2026-11-01');
+  assert.equal(nov.maxDate, '2026-11-30');
+  assert.equal(nov.options.length, 30);
+  assert.equal(nov.options[0].label, '1 November 2026');
+  assert.equal(nov.options[29].label, '30 November 2026');
+
+  const febLeap = getLabMonthDateOptions('Februari', 2024);
+  assert.equal(febLeap.options.length, 29);
+  assert.equal(febLeap.maxDate, '2024-02-29');
+
+  const febNonLeap = getLabMonthDateOptions('Februari', 2026);
+  assert.equal(febNonLeap.options.length, 28);
+  assert.equal(febNonLeap.maxDate, '2026-02-28');
+
+  const range = getLabMonthDateOptions('Januari - Maret', 2026);
+  assert.equal(range.isSingleMonth, false);
+  assert.equal(range.minDate, '2026-01-01');
+  assert.equal(range.maxDate, '2026-03-31');
+  assert.equal(range.options.length, 90);
+});
+
+test('isDateInLabPeriod validates empty optional dates, accepts in-month dates, and rejects wrong month/year', () => {
+  assert.equal(isDateInLabPeriod('', 'November', 2026), true);
+  assert.equal(isDateInLabPeriod('2026-11-15', 'November', 2026), true);
+  assert.equal(isDateInLabPeriod('2026-12-15', 'November', 2026), false);
+  assert.equal(isDateInLabPeriod('2025-11-15', 'November', 2026), false);
+  assert.equal(isDateInLabPeriod('2026-11-31', 'November', 2026), false);
 });

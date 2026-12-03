@@ -4,6 +4,8 @@ import { formatRupiah, formatTanggalIndonesia } from '../utils/formatters';
 import {
   buildMergedRekapRows,
   suggestDuplicateMergeGroups,
+  getLabMonthDateOptions,
+  isDateInLabPeriod,
 } from '../utils/rekapMerge';
 import {
   X,
@@ -118,6 +120,13 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     return { totalMasuk, totalKeluar };
   }, [selectedTransactions]);
 
+  const labMonthInfo = useMemo(() => {
+    if (!lab) {
+      return getLabMonthDateOptions('', new Date().getFullYear());
+    }
+    return getLabMonthDateOptions(lab.bulan, lab.tahun);
+  }, [lab]);
+
   if (!isOpen || !lab) return null;
 
   const toggleSelect = (id: string) => {
@@ -130,6 +139,7 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     const nextSelected = ungroupedTransactions.filter((t) => nextSet.has(t.id));
     if (nextSelected.length < 2) {
       setCustomKeterangan('');
+      setCustomTanggal('');
       return;
     }
 
@@ -171,6 +181,10 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     const label = customKeterangan.trim();
     if (!label) {
       onNotify('Keterangan gabungan tidak boleh kosong.', 'error');
+      return;
+    }
+    if (!isDateInLabPeriod(customTanggal, lab.bulan, lab.tahun)) {
+      onNotify(`Tanggal tampil harus berada pada bulan ${lab.bulan} ${lab.tahun}.`, 'error');
       return;
     }
 
@@ -223,145 +237,149 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="gabung-rekap-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/65"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/65 backdrop-blur-[1px]"
     >
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                <Layers className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h2 id="gabung-rekap-title" className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                  Gabung Transaksi Rekapitulasi
-                </h2>
-                <p className="text-[11px] sm:text-xs text-slate-600 truncate">
-                  LAB {lab.bulan} {lab.tahun} &bull; {sortedLabTransactions.length} transaksi asli &rarr;{' '}
-                  <strong className="text-emerald-700">{rekapRows.length} baris rekap</strong> (~{estRekapPages} hal. tabel)
-                </p>
-              </div>
+      <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl h-[92dvh] sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden">
+        {/* Mobile grab indicator */}
+        <div className="sm:hidden pt-2 pb-0.5 flex justify-center shrink-0">
+          <div className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+        </div>
+
+        {/* Compact Header */}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-slate-200 bg-white shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+              <Layers className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 id="gabung-rekap-title" className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                Gabung Rekap · {lab.bulan} {lab.tahun}
+              </h2>
+              <p className="text-xs text-slate-500 truncate tabular-nums">
+                {sortedLabTransactions.length} trx →{' '}
+                <strong className="text-emerald-700">{rekapRows.length} baris</strong> (~{estRekapPages} hal)
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup modal gabung transaksi"
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0 -mr-1.5"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Notice + Quick Actions */}
-        <div className="px-4 sm:px-5 py-3 bg-emerald-50/70 border-b border-emerald-100 space-y-2.5">
-          <p className="text-[11px] sm:text-xs text-emerald-900 leading-relaxed">
-            <strong>Transaksi asli tetap utuh &amp; terperinci.</strong> Penggabungan ini hanya meringkas baris pada
-            halaman <strong>REKAPITULASI KEUANGAN</strong> di PDF LAB agar lebih hemat halaman tanpa mengubah nominal saldo.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Segmented Sub-tabs */}
+        <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-xl">
             <button
               type="button"
-              onClick={handleAutoMergeDuplicates}
-              disabled={suggestedDuplicates.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => setActiveView('select')}
+              className={`min-h-[40px] px-3 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                activeView === 'select'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                Gabung Otomatis Keterangan Sama
-                {suggestedDuplicates.length > 0 ? ` (${suggestedDuplicates.length} grup)` : ''}
-              </span>
+              <ListChecks className="w-4 h-4 shrink-0" />
+              <span>Pilih ({ungroupedTransactions.length})</span>
             </button>
-
             <button
               type="button"
-              onClick={handleResetAll}
-              disabled={groups.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 border border-slate-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => setActiveView('preview')}
+              className={`min-h-[40px] px-3 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                activeView === 'preview'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset ke Terperinci</span>
+              <Table className="w-4 h-4 shrink-0" />
+              <span>Hasil ({rekapRows.length})</span>
             </button>
           </div>
-
-          <label className="flex items-start gap-2 text-[11px] sm:text-xs text-slate-700 cursor-pointer select-none pt-0.5">
-            <input
-              type="checkbox"
-              checked={mergeBukti}
-              onChange={(e) => setMergeBukti(e.target.checked)}
-              className="mt-0.5 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
-            />
-            <span>
-              Sesuaikan frame <strong>Lampiran Bukti Transaksi</strong> dengan baris gabungan Rekapitulasi (agar jumlah halaman kuitansi juga lebih ringkas)
-            </span>
-          </label>
-        </div>
-
-        {/* Sub-tabs inside modal */}
-        <div className="px-4 sm:px-5 pt-2.5 pb-2 border-b border-slate-200 bg-white flex gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveView('select')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-              activeView === 'select'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ListChecks className="w-3.5 h-3.5" />
-            <span>Pilih &amp; Gabungkan ({ungroupedTransactions.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('preview')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-              activeView === 'preview'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Table className="w-3.5 h-3.5" />
-            <span>Hasil Rekapitulasi ({rekapRows.length} baris)</span>
-          </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-slate-50/50">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 space-y-3 bg-slate-50/50">
           {activeView === 'select' ? (
             <>
-              {/* Active Merge Groups Summary Chips */}
+              {/* Concise Tools & Quick Actions (scrolls with content so list gets maximum screen space) */}
+              <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2.5">
+                <p className="text-xs text-slate-600 leading-snug">
+                  Meringkas baris di PDF Rekapitulasi tanpa mengubah transaksi asli maupun saldo.
+                </p>
+
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAutoMergeDuplicates}
+                    disabled={suggestedDuplicates.length === 0}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-100 disabled:text-slate-400 text-white text-xs sm:text-sm font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>
+                      Gabung Otomatis
+                      {suggestedDuplicates.length > 0 ? ` (${suggestedDuplicates.length})` : ''}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleResetAll}
+                    disabled={groups.length === 0}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 border border-slate-300 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span>Reset Semua</span>
+                  </button>
+                </div>
+
+                <label className="flex items-center gap-2.5 pt-1 text-xs text-slate-700 cursor-pointer select-none min-h-[36px]">
+                  <input
+                    type="checkbox"
+                    checked={mergeBukti}
+                    onChange={(e) => setMergeBukti(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                  />
+                  <span>Ringkas frame lampiran kuitansi PDF</span>
+                </label>
+              </div>
+
+              {/* Active Merge Groups */}
               {groups.length > 0 && (
                 <div className="bg-white p-3 rounded-xl border border-emerald-200 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-emerald-900">
-                      Grup Gabungan Aktif ({groups.length} grup)
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-800">
+                      Sudah Digabung ({groups.length})
                     </span>
                     <button
                       type="button"
                       onClick={() => setActiveView('preview')}
-                      className="text-emerald-700 hover:underline font-semibold cursor-pointer"
+                      className="text-emerald-700 hover:underline font-semibold cursor-pointer py-1"
                     >
-                      Lihat Tabel Rekap &rarr;
+                      Lihat Hasil →
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {groups.map((g) => (
                       <div
                         key={g.id}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-900"
+                        className="inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-950"
                       >
-                        <span className="font-semibold truncate max-w-[180px]">{g.keterangan}</span>
-                        <span className="text-emerald-700">({g.transaksiIds.length})</span>
+                        <span className="font-medium truncate max-w-[165px]">{g.keterangan}</span>
+                        <span className="text-emerald-700 text-[11px] tabular-nums">
+                          ({g.transaksiIds.length})
+                        </span>
                         <button
                           type="button"
                           onClick={() => handleUnmergeGroup(g.id)}
                           aria-label={`Pisahkan ${g.keterangan}`}
                           title="Pisahkan kembali"
-                          className="text-rose-600 hover:text-rose-800 cursor-pointer ml-0.5"
+                          className="w-7 h-7 flex items-center justify-center text-rose-600 hover:text-rose-800 hover:bg-rose-100 rounded-md cursor-pointer"
                         >
-                          <X className="w-3 h-3" />
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     ))}
@@ -371,21 +389,30 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
 
               {/* Search ungrouped */}
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari transaksi belum digabung..."
-                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  placeholder="Cari transaksi..."
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
 
+              {/* Instruction when selecting 0 or 1 */}
+              {ungroupedTransactions.length >= 2 && selectedTransactions.length < 2 && (
+                <p className="text-xs text-slate-500 px-1">
+                  {selectedTransactions.length === 0
+                    ? 'Centang minimal 2 transaksi untuk digabungkan.'
+                    : 'Pilih 1 transaksi lagi untuk mulai menggabungkan.'}
+                </p>
+              )}
+
               {filteredUngrouped.length === 0 ? (
-                <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-xs text-slate-500">
+                <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-xs sm:text-sm text-slate-500">
                   {ungroupedTransactions.length === 0
-                    ? 'Semua transaksi pada LAB ini sudah masuk dalam grup penggabungan.'
-                    : 'Tidak ada transaksi yang cocok dengan pencarian.'}
+                    ? 'Semua transaksi sudah masuk grup gabungan.'
+                    : 'Tidak ada transaksi yang cocok.'}
                 </div>
               ) : (
                 <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
@@ -397,30 +424,30 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                         key={trx.id}
                         type="button"
                         onClick={() => toggleSelect(trx.id)}
-                        className={`w-full text-left p-3 flex items-center justify-between gap-2.5 text-xs transition-colors cursor-pointer ${
-                          isChecked ? 'bg-emerald-50/90' : 'hover:bg-slate-50'
+                        className={`w-full text-left px-3.5 py-3 min-h-[56px] flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          isChecked ? 'bg-emerald-50' : 'hover:bg-slate-50 active:bg-slate-100'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0">
                           {isChecked ? (
-                            <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <CheckSquare className="w-5 h-5 text-emerald-600 shrink-0" />
                           ) : (
-                            <Square className="w-4 h-4 text-slate-400 shrink-0" />
+                            <Square className="w-5 h-5 text-slate-400 shrink-0" />
                           )}
                           <div className="min-w-0">
-                            <span className="font-semibold text-slate-900 block truncate">
+                            <span className="text-xs sm:text-sm font-semibold text-slate-900 block truncate">
                               {trx.keterangan}
                             </span>
-                            <span className="text-[11px] text-slate-500 block">
+                            <span className="text-[11px] sm:text-xs text-slate-500 block mt-0.5">
                               {formatTanggalIndonesia(trx.tanggal)}
                             </span>
                           </div>
                         </div>
-                        <div className="text-right shrink-0 font-bold">
+                        <div className="text-right shrink-0 text-xs sm:text-sm font-bold tabular-nums">
                           {isMasuk ? (
-                            <span className="text-emerald-600">+{formatRupiah(trx.masuk)}</span>
+                            <span className="text-emerald-700">+{formatRupiah(trx.masuk)}</span>
                           ) : (
-                            <span className="text-rose-600">-{formatRupiah(trx.keluar)}</span>
+                            <span className="text-rose-700">-{formatRupiah(trx.keluar)}</span>
                           )}
                         </div>
                       </button>
@@ -428,78 +455,34 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                   })}
                 </div>
               )}
-
-              {/* Manual Merge Builder Panel when >= 2 selected */}
-              {selectedTransactions.length >= 2 && (
-                <div className="sticky bottom-0 bg-white p-3.5 rounded-xl border-2 border-emerald-500 shadow-lg space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-emerald-800">
-                      Dipilih {selectedTransactions.length} transaksi
-                    </span>
-                    <div className="flex items-center gap-2 font-semibold">
-                      {selectionSummary.totalMasuk > 0 && (
-                        <span className="text-emerald-700">
-                          +{formatRupiah(selectionSummary.totalMasuk)}
-                        </span>
-                      )}
-                      {selectionSummary.totalKeluar > 0 && (
-                        <span className="text-rose-700">
-                          -{formatRupiah(selectionSummary.totalKeluar)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="sm:col-span-2">
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        Nama Keterangan di Rekapitulasi
-                      </label>
-                      <input
-                        type="text"
-                        value={customKeterangan}
-                        onChange={(e) => setCustomKeterangan(e.target.value)}
-                        placeholder="Contoh: Belanja Dapur (7x)"
-                        className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        Tanggal Tampil (Opsional)
-                      </label>
-                      <input
-                        type="date"
-                        value={customTanggal}
-                        onChange={(e) => setCustomTanggal(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIds([])}
-                      className="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                    >
-                      Batal Pilih
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleMergeSelected}
-                      className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs transition-colors cursor-pointer"
-                    >
-                      🔗 Gabungkan {selectedTransactions.length} Transaksi Pilihan
-                    </button>
-                  </div>
-                </div>
-              )}
             </>
           ) : (
             /* Tab B: Live Rekapitulasi Preview */
-            <div className="space-y-2.5">
+            <div className="space-y-3">
+              {/* Totals verification strip at top */}
+              <div className="grid grid-cols-3 gap-2 bg-white p-3 rounded-xl border border-slate-200 text-center tabular-nums">
+                <div className="min-w-0">
+                  <span className="text-slate-500 block text-[11px]">Masuk</span>
+                  <strong className="text-emerald-700 text-xs sm:text-sm block truncate">
+                    +{formatRupiah(lab.totalMasuk)}
+                  </strong>
+                </div>
+                <div className="min-w-0">
+                  <span className="text-slate-500 block text-[11px]">Keluar</span>
+                  <strong className="text-rose-700 text-xs sm:text-sm block truncate">
+                    -{formatRupiah(lab.totalKeluar)}
+                  </strong>
+                </div>
+                <div className="min-w-0">
+                  <span className="text-slate-500 block text-[11px]">Saldo Akhir</span>
+                  <strong className="text-slate-900 text-xs sm:text-sm block truncate">
+                    {formatRupiah(lab.saldoAkhir)}
+                  </strong>
+                </div>
+              </div>
+
               {rekapRows.length === 0 ? (
-                <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-xs text-slate-500">
+                <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-xs sm:text-sm text-slate-500">
                   Belum ada transaksi pada LAB ini.
                 </div>
               ) : (
@@ -508,40 +491,43 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                     const isExpanded = expandedGroupId === row.id;
                     return (
                       <div key={row.id} className={row.isMerged ? 'bg-emerald-50/40' : ''}>
-                        <div className="p-3 flex items-center justify-between gap-2 text-xs">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="p-3 sm:px-3.5 flex items-start sm:items-center justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            <span className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                               {row.no}
                             </span>
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-slate-900">{row.keterangan}</span>
-                                {row.isMerged && (
-                                  <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                    Gabungan {row.sourceTransactions.length} trx
-                                  </span>
-                                )}
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs sm:text-sm font-semibold text-slate-900 leading-snug break-words">
+                                {row.keterangan}
                               </div>
-                              <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                              <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
                                 <span>{row.tanggalDisplay}</span>
-                                <span>&bull;</span>
-                                <span>Saldo: {formatRupiah(row.runningSaldo)}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>Saldo {formatRupiah(row.runningSaldo)}</span>
+                                {row.isMerged && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-emerald-700 font-semibold">
+                                      {row.sourceTransactions.length} trx
+                                    </span>
+                                  </>
+                                )}
                               </div>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <div className="text-right font-bold">
+                          <div className="flex flex-col items-end gap-1.5 shrink-0">
+                            <div className="text-right text-xs sm:text-sm font-bold tabular-nums">
                               {row.masuk > 0 && (
-                                <span className="text-emerald-600 block">+{formatRupiah(row.masuk)}</span>
+                                <span className="text-emerald-700 block">+{formatRupiah(row.masuk)}</span>
                               )}
                               {row.keluar > 0 && (
-                                <span className="text-rose-600 block">-{formatRupiah(row.keluar)}</span>
+                                <span className="text-rose-700 block">-{formatRupiah(row.keluar)}</span>
                               )}
                             </div>
 
                             {row.isMerged && row.mergeGroupId && (
-                              <>
+                              <div className="flex items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -549,12 +535,12 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                                   }
                                   aria-label={`Lihat rincian ${row.keterangan}`}
                                   title="Lihat rincian transaksi asli"
-                                  className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                  className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
                                 >
                                   {isExpanded ? (
-                                    <ChevronUp className="w-3.5 h-3.5" />
+                                    <ChevronUp className="w-4 h-4" />
                                   ) : (
-                                    <ChevronDown className="w-3.5 h-3.5" />
+                                    <ChevronDown className="w-4 h-4" />
                                   )}
                                 </button>
                                 <button
@@ -562,27 +548,30 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                                   onClick={() => handleUnmergeGroup(row.mergeGroupId!)}
                                   aria-label={`Pisahkan ${row.keterangan}`}
                                   title="Pisahkan kembali"
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
+                                  className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer whitespace-nowrap"
                                 >
-                                  <Unlink className="w-3 h-3" />
+                                  <Unlink className="w-3.5 h-3.5 shrink-0" />
                                   <span>Pisahkan</span>
                                 </button>
-                              </>
+                              </div>
                             )}
                           </div>
                         </div>
 
                         {row.isMerged && isExpanded && (
-                          <div className="px-4 pb-3 pt-1 space-y-1 bg-slate-50 border-t border-slate-100 text-[11px]">
-                            <div className="font-semibold text-slate-500">
-                              Rincian transaksi asli (tetap tersimpan terperinci):
+                          <div className="px-3.5 pb-3 pt-2 space-y-1.5 bg-slate-50 border-t border-slate-100 text-xs">
+                            <div className="font-semibold text-slate-500 text-[11px]">
+                              Rincian asli ({row.sourceTransactions.length}):
                             </div>
                             {row.sourceTransactions.map((src) => (
-                              <div key={src.id} className="flex justify-between text-slate-700 py-0.5">
-                                <span>
-                                  {formatTanggalIndonesia(src.tanggal)} &bull; {src.keterangan}
+                              <div
+                                key={src.id}
+                                className="flex items-start justify-between gap-2 text-slate-700 py-0.5 tabular-nums"
+                              >
+                                <span className="min-w-0 break-words">
+                                  {formatTanggalIndonesia(src.tanggal)} · {src.keterangan}
                                 </span>
-                                <span className="font-semibold">
+                                <span className="font-semibold shrink-0">
                                   {src.masuk > 0
                                     ? `+${formatRupiah(src.masuk)}`
                                     : `-${formatRupiah(src.keluar)}`}
@@ -596,32 +585,108 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                   })}
                 </div>
               )}
-
-              {/* Totals verification footer */}
-              <div className="grid grid-cols-3 gap-2 bg-white p-3 rounded-xl border border-slate-200 text-center text-xs">
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Total Masuk</span>
-                  <strong className="text-emerald-700">+{formatRupiah(lab.totalMasuk)}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Total Keluar</span>
-                  <strong className="text-rose-700">-{formatRupiah(lab.totalKeluar)}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Saldo Akhir</span>
-                  <strong className="text-slate-900">{formatRupiah(lab.saldoAkhir)}</strong>
-                </div>
-              </div>
             </div>
           )}
         </div>
 
+        {/* Docked Merge Builder Panel (cleanly sits above footer without obscuring list) */}
+        {activeView === 'select' && selectedTransactions.length >= 2 && (
+          <div className="px-4 sm:px-5 py-3 bg-emerald-50 border-t border-emerald-200 space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-emerald-900">
+                {selectedTransactions.length} dipilih
+              </span>
+              <div className="flex items-center gap-2 font-bold tabular-nums">
+                {selectionSummary.totalMasuk > 0 && (
+                  <span className="text-emerald-700">
+                    +{formatRupiah(selectionSummary.totalMasuk)}
+                  </span>
+                )}
+                {selectionSummary.totalKeluar > 0 && (
+                  <span className="text-rose-700">
+                    -{formatRupiah(selectionSummary.totalKeluar)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              <div className="sm:col-span-3">
+                <label
+                  htmlFor="gabung-custom-keterangan"
+                  className="block text-[11px] font-semibold text-slate-700 mb-1"
+                >
+                  Nama Rekap
+                </label>
+                <input
+                  id="gabung-custom-keterangan"
+                  type="text"
+                  value={customKeterangan}
+                  onChange={(e) => setCustomKeterangan(e.target.value)}
+                  placeholder="Contoh: Belanja Dapur (7x)"
+                  className="w-full min-h-[42px] px-3 py-1.5 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="gabung-custom-tanggal"
+                  className="block text-[11px] font-semibold text-slate-700 mb-1"
+                >
+                  Tanggal Tampil (Opsional)
+                </label>
+                {labMonthInfo.options.length > 0 ? (
+                  <select
+                    id="gabung-custom-tanggal"
+                    value={customTanggal}
+                    onChange={(e) => setCustomTanggal(e.target.value)}
+                    className="w-full min-h-[42px] px-2.5 py-1.5 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="">Otomatis ({lab.bulan} {lab.tahun})</option>
+                    {labMonthInfo.options.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id="gabung-custom-tanggal"
+                    type="date"
+                    min={labMonthInfo.minDate}
+                    max={labMonthInfo.maxDate}
+                    value={customTanggal}
+                    onChange={(e) => setCustomTanggal(e.target.value)}
+                    className="w-full min-h-[42px] px-2.5 py-1.5 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500"
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="min-h-[44px] px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl cursor-pointer whitespace-nowrap"
+              >
+                Batal Pilih
+              </button>
+              <button
+                type="button"
+                onClick={handleMergeSelected}
+                className="flex-1 min-h-[44px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Gabungkan ({selectedTransactions.length})
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Footer */}
-        <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-white flex items-center justify-end gap-2">
+        <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-white flex items-center gap-2.5 sm:justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap"
           >
             Batal
           </button>
@@ -629,9 +694,9 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
             type="button"
             disabled={isSaving}
             onClick={handleSaveChanges}
-            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[44px] px-5 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
-            {isSaving ? 'Menyimpan...' : '💾 Simpan Penggabungan Rekap'}
+            {isSaving ? 'Menyimpan...' : 'Simpan Penggabungan'}
           </button>
         </div>
       </div>

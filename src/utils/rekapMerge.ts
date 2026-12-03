@@ -1,4 +1,5 @@
 import { RekapMergeGroup, TransaksiRecord } from '../types';
+import { BULAN_NAMES } from './formatters';
 
 export interface RekapRow {
   no: number;
@@ -13,6 +14,144 @@ export interface RekapRow {
   keluar: number;
   runningSaldo: number;
   sourceTransactions: TransaksiRecord[];
+}
+
+export interface LabMonthDateOption {
+  value: string; // YYYY-MM-DD
+  label: string; // e.g. "15 November 2026"
+  day: number;
+  monthNumber: number; // 1..12
+  monthName: string;
+}
+
+export interface LabMonthDateInfo {
+  year: number;
+  periodLabel: string;
+  isSingleMonth: boolean;
+  minDate: string;
+  maxDate: string;
+  options: LabMonthDateOption[];
+}
+
+function resolveBulanIndex(name: string): number {
+  const clean = String(name || '').trim().toLowerCase();
+  return BULAN_NAMES.findIndex((b) => b.toLowerCase() === clean);
+}
+
+/**
+ * Generates selectable ISO dates strictly constrained to the LAB's month & year.
+ * Handles single month names (e.g. "November", 2026) and ranges (e.g. "Januari - Maret", 2026).
+ */
+export function getLabMonthDateOptions(
+  bulan: string,
+  tahun: number | string
+): LabMonthDateInfo {
+  const parsedYear = Number(tahun);
+  const year =
+    Number.isFinite(parsedYear) && parsedYear >= 1900 && parsedYear <= 2200
+      ? Math.trunc(parsedYear)
+      : new Date().getFullYear();
+
+  const rawBulan = String(bulan || '').trim();
+  const singleIdx = resolveBulanIndex(rawBulan);
+
+  let monthIndices: number[] = [];
+  let isSingleMonth = false;
+
+  if (singleIdx >= 0) {
+    monthIndices = [singleIdx];
+    isSingleMonth = true;
+  } else {
+    const rangeParts = rawBulan
+      .split(/\s*(?:-|–|—|s\.d\.?|sd|sampai)\s*/i)
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    if (rangeParts.length === 2) {
+      const startIdx = resolveBulanIndex(rangeParts[0]);
+      const endIdx = resolveBulanIndex(rangeParts[1]);
+      if (startIdx >= 0 && endIdx >= startIdx) {
+        for (let m = startIdx; m <= endIdx; m++) {
+          monthIndices.push(m);
+        }
+      }
+    }
+  }
+
+  if (monthIndices.length === 0) {
+    return {
+      year,
+      periodLabel: rawBulan ? `${rawBulan} ${year}` : String(year),
+      isSingleMonth: false,
+      minDate: `${year}-01-01`,
+      maxDate: `${year}-12-31`,
+      options: [],
+    };
+  }
+
+  const options: LabMonthDateOption[] = [];
+  monthIndices.forEach((mIdx) => {
+    const monthNumber = mIdx + 1;
+    const monthName = BULAN_NAMES[mIdx];
+    const paddedMonth = String(monthNumber).padStart(2, '0');
+    const daysInMonth = new Date(year, monthNumber, 0).getDate();
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const paddedDay = String(day).padStart(2, '0');
+      options.push({
+        value: `${year}-${paddedMonth}-${paddedDay}`,
+        label: `${day} ${monthName} ${year}`,
+        day,
+        monthNumber,
+        monthName,
+      });
+    }
+  });
+
+  return {
+    year,
+    periodLabel: isSingleMonth
+      ? `${BULAN_NAMES[monthIndices[0]]} ${year}`
+      : `${rawBulan} ${year}`,
+    isSingleMonth,
+    minDate: options[0].value,
+    maxDate: options[options.length - 1].value,
+    options,
+  };
+}
+
+/**
+ * Validates that an optional merge override date belongs to the target LAB's month & year.
+ * Empty values are allowed because Tanggal Tampil is optional.
+ */
+export function isDateInLabPeriod(
+  isoDate: string,
+  bulan: string,
+  tahun: number | string
+): boolean {
+  const trimmed = String(isoDate || '').trim();
+  if (!trimmed) return true;
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return false;
+
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return false;
+  }
+
+  const info = getLabMonthDateOptions(bulan, tahun);
+  if (info.options.length > 0) {
+    return info.options.some((opt) => opt.value === trimmed);
+  }
+  return trimmed >= info.minDate && trimmed <= info.maxDate;
 }
 
 export function normalizeKeteranganKey(text: string): string {
