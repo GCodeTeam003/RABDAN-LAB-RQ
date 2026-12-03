@@ -3,7 +3,7 @@
     "spreadsheetName": "Database Keuangan RQ Ulul Azmi (RAB & LAB)",
     "spreadsheetId": "",
     "webAppUrl": "",
-    "lastSyncedAt": "2026-12-03T12:52:12.391Z",
+    "lastSyncedAt": "2026-12-03T15:16:09.125Z",
     "autoSync": true
   },
   "labList": [
@@ -43,19 +43,19 @@
       "ketuaRQ": "AL MUTAQIN",
       "items": [
         {
-          "rincian": "Belanja Dapur ",
           "id": "1",
+          "rincian": "Belanja Dapur",
           "jumlah": 7230000
         },
         {
-          "jumlah": 511000,
-          "id": "1794067210748",
-          "rincian": "Tagihan listrik "
+          "id": "2",
+          "rincian": "Tagihan listrik",
+          "jumlah": 511000
         },
         {
-          "rincian": "Operasional ",
-          "jumlah": 1712000,
-          "id": "1794067219915"
+          "id": "3",
+          "rincian": "Operasional",
+          "jumlah": 1712000
         }
       ],
       "bulan": "November",

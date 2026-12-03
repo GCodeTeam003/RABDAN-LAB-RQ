@@ -52,6 +52,37 @@ export function saveLocalData(
 }
 
 /**
+ * Helper to fetch server API with timeout and 1 automatic retry for transient Cloud Run wake-ups/network drops.
+ */
+export async function fetchWithRetry(
+  url: string,
+  options?: RequestInit,
+  retries: number = 1,
+  timeoutMs: number = 6000
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, {
+        ...(options || {}),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (timer) clearTimeout(timer);
+      return res;
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+      }
+    }
+  }
+  throw lastError;
+}
+
+/**
  * Fetch all shared real-time data from Cloud Database (Firestore) or server database
  */
 export async function fetchSharedData(): Promise<{
@@ -64,7 +95,7 @@ export async function fetchSharedData(): Promise<{
   let serverConfig: any = null;
   let serverData: any = null;
   try {
-    const res = await fetch('/api/data');
+    const res = await fetchWithRetry('/api/data', undefined, 1, 5000);
     if (res.ok) {
       serverData = await res.json();
       if (serverData?.ok && serverData.sheetConfig) {
@@ -145,7 +176,7 @@ export async function persistTransaksi(
 
   // 2. Also persist to Express server API for Google Sheet webhook sync & local file backup
   try {
-    const res = await fetch('/api/transaksi', {
+    const res = await fetchWithRetry('/api/transaksi', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(trx),
@@ -155,7 +186,7 @@ export async function persistTransaksi(
       return { ok: true, syncedToSheets: true, updatedLAB: json.updatedLAB };
     }
   } catch (err) {
-    console.error('Error posting transaksi to server:', err);
+    console.warn('Server transaksi sync notice (saved via Firestore/local):', err);
   }
 
   // Local fallback
@@ -181,7 +212,7 @@ export async function updateExistingTransaksi(
 
   // 2. Update via server PUT
   try {
-    const res = await fetch(`/api/transaksi/${trx.id}`, {
+    const res = await fetchWithRetry(`/api/transaksi/${trx.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(trx),
@@ -191,7 +222,7 @@ export async function updateExistingTransaksi(
       return { ok: true, syncedToSheets: true, updatedLAB: json.updatedLAB };
     }
   } catch (err) {
-    console.error('Error updating transaksi on server:', err);
+    console.warn('Server transaksi update notice (saved via Firestore/local):', err);
   }
 
   // Local fallback
@@ -217,7 +248,7 @@ export async function persistLAB(
 
   // 2. Persist to server API
   try {
-    const res = await fetch('/api/lab', {
+    const res = await fetchWithRetry('/api/lab', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(lab),
@@ -226,7 +257,7 @@ export async function persistLAB(
       return { ok: true, syncedToSheets: true };
     }
   } catch (err) {
-    console.error('Error posting LAB to server:', err);
+    console.warn('Server LAB sync notice (saved via Firestore/local):', err);
   }
 
   const local = getLocalData();
@@ -259,7 +290,7 @@ export async function persistRAB(
 
   // 2. Persist to server API
   try {
-    const res = await fetch('/api/rab', {
+    const res = await fetchWithRetry('/api/rab', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(rab),
@@ -268,7 +299,7 @@ export async function persistRAB(
       return { ok: true, syncedToSheets: true };
     }
   } catch (err) {
-    console.error('Error posting RAB to server:', err);
+    console.warn('Server RAB sync notice (saved via Firestore/local):', err);
   }
 
   const local = getLocalData();
@@ -297,10 +328,10 @@ export async function deleteLocalTransaksi(idTrx: string): Promise<boolean> {
   }
 
   try {
-    const res = await fetch(`/api/transaksi/${idTrx}`, { method: 'DELETE' });
+    const res = await fetchWithRetry(`/api/transaksi/${idTrx}`, { method: 'DELETE' });
     if (res.ok) return true;
   } catch (err) {
-    console.error('Error deleting transaksi on server:', err);
+    console.warn('Server delete transaksi notice (updated via Firestore/local):', err);
   }
 
   const local = getLocalData();
@@ -321,10 +352,10 @@ export async function deleteLocalLAB(idLAB: string): Promise<boolean> {
   }
 
   try {
-    const res = await fetch(`/api/lab/${idLAB}`, { method: 'DELETE' });
+    const res = await fetchWithRetry(`/api/lab/${idLAB}`, { method: 'DELETE' });
     if (res.ok) return true;
   } catch (err) {
-    console.error('Error deleting LAB on server:', err);
+    console.warn('Server delete LAB notice (updated via Firestore/local):', err);
   }
 
   const local = getLocalData();
@@ -344,10 +375,10 @@ export async function deleteLocalRAB(idRAB: string): Promise<boolean> {
   }
 
   try {
-    const res = await fetch(`/api/rab/${idRAB}`, { method: 'DELETE' });
+    const res = await fetchWithRetry(`/api/rab/${idRAB}`, { method: 'DELETE' });
     if (res.ok) return true;
   } catch (err) {
-    console.error('Error deleting RAB on server:', err);
+    console.warn('Server delete RAB notice (updated via Firestore/local):', err);
   }
 
   const local = getLocalData();
@@ -382,13 +413,14 @@ export async function updateSheetConfig(config: {
 
   // 3. Save to Centralized Server API
   try {
-    const res = await fetch('/api/sheet-config', {
+    const res = await fetchWithRetry('/api/sheet-config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(config),
     });
     return res.ok;
   } catch (e) {
+    console.warn('Server sheet config sync notice:', e);
     return false;
   }
 }
@@ -404,13 +436,13 @@ export async function clearAllData(): Promise<boolean> {
   }
 
   try {
-    const res = await fetch('/api/reset-data', { method: 'POST' });
+    const res = await fetchWithRetry('/api/reset-data', { method: 'POST' });
     if (res.ok) {
       saveLocalData([], [], []);
       return true;
     }
   } catch (err) {
-    console.error('Error calling /api/reset-data:', err);
+    console.warn('Server reset notice:', err);
   }
 
   saveLocalData([], [], []);
