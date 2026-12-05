@@ -75,6 +75,34 @@ export function buildWhatsAppSummaryMessage(
 }
 
 /**
+ * Builds an official WhatsApp cover message for an exported Transaksi Excel (.xlsx) workbook.
+ */
+export function buildTransaksiExcelWhatsAppMessage(
+  summary: {
+    periodLabel: string;
+    rowCount: number;
+    totalMasuk: number;
+    totalKeluar: number;
+  },
+  filename: string
+): string {
+  const selisih = summary.totalMasuk - summary.totalKeluar;
+  return [
+    "Assalamu'alaikum Wr. Wb.",
+    "Berikut kami sampaikan *Rekap Transaksi Keuangan (Excel)* Rumah Qur'an Ulul Azmi:",
+    '',
+    `• Periode: ${summary.periodLabel}`,
+    `• Jumlah Transaksi: ${summary.rowCount} catatan`,
+    `• Total Masuk: +${formatRupiah(summary.totalMasuk)}`,
+    `• Total Keluar: -${formatRupiah(summary.totalKeluar)}`,
+    `• *Selisih Mutasi: ${formatRupiah(selisih)}*`,
+    '',
+    `File Excel terlampir: ${filename}`,
+    'Jazakumullahu khairan katsiran.',
+  ].join('\n');
+}
+
+/**
  * Builds an official WhatsApp send URL (works across WhatsApp Web, Desktop, and Mobile).
  */
 export function buildWhatsAppSendUrl(phoneRaw: string, message: string): string {
@@ -90,14 +118,16 @@ export function buildWhatsAppSendUrl(phoneRaw: string, message: string): string 
 }
 
 /**
- * Checks if the current browser supports Web Share API with binary PDF file attachments.
+ * Checks if the current browser supports Web Share API with binary file attachments.
  */
-export function canSharePDFFile(blob: Blob, filename: string): boolean {
+export function canShareFile(blob: Blob, filename: string, mimeType?: string): boolean {
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof File === 'undefined') {
     return false;
   }
   try {
-    const file = new File([blob], filename, { type: 'application/pdf' });
+    const file = new File([blob], filename, {
+      type: mimeType || blob.type || 'application/octet-stream',
+    });
     if (typeof navigator.canShare === 'function') {
       return navigator.canShare({ files: [file] });
     }
@@ -105,4 +135,11 @@ export function canSharePDFFile(blob: Blob, filename: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Checks if the current browser supports Web Share API with binary PDF file attachments.
+ */
+export function canSharePDFFile(blob: Blob, filename: string): boolean {
+  return canShareFile(blob, filename, 'application/pdf');
 }

@@ -13,6 +13,11 @@ import {
   validateLABPeriodForExport,
 } from '../services/pdfGenerator';
 import {
+  generateTransaksiExcelBlob,
+  downloadExcelFile,
+  EXCEL_MIME_TYPE,
+} from '../services/excelGenerator';
+import {
   RefreshCw,
   ExternalLink,
   Download,
@@ -27,10 +32,14 @@ import {
   Calendar,
   MessageCircle,
   Layers,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { WhatsAppShareModal, WhatsAppSharePayload } from './WhatsAppShareModal';
 import { GabungRekapModal } from './GabungRekapModal';
-import { buildWhatsAppSummaryMessage } from '../utils/whatsapp';
+import {
+  buildWhatsAppSummaryMessage,
+  buildTransaksiExcelWhatsAppMessage,
+} from '../utils/whatsapp';
 import {
   buildMergedRekapRows,
   groupAndDecorateRiwayatTransactions,
@@ -213,6 +222,70 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
     }
   };
 
+  const handleExportTransaksiExcel = (mode: 'download' | 'whatsapp') => {
+    if (filteredTransactions.length === 0) {
+      onNotify('Tidak ada data transaksi untuk diekspor ke Excel.', 'error');
+      return;
+    }
+
+    try {
+      const selectedLab =
+        filterLabId !== 'all'
+          ? computedLabs.find((l) => l.id === filterLabId) ||
+            labList.find((l) => l.id === filterLabId) ||
+            null
+          : null;
+
+      const basePeriod = selectedLab
+        ? `${selectedLab.bulan} ${selectedLab.tahun}`
+        : 'Semua Periode';
+      const filterTags: string[] = [];
+      if (filterType === 'masuk') filterTags.push('Uang Masuk');
+      if (filterType === 'keluar') filterTags.push('Uang Keluar');
+      if (searchQuery.trim()) filterTags.push(`Cari: "${searchQuery.trim()}"`);
+      const periodLabel =
+        filterTags.length > 0 ? `${basePeriod} (${filterTags.join(', ')})` : basePeriod;
+
+      const isFiltered = Boolean(searchQuery.trim() || filterType !== 'all');
+      const excel = generateTransaksiExcelBlob(filteredTransactions, labList, {
+        selectedLab,
+        periodLabel,
+        isFiltered,
+        allTransactions: transaksiList,
+      });
+
+      if (excel.url) {
+        createdUrlsRef.current.push(excel.url);
+      }
+
+      if (mode === 'download') {
+        downloadExcelFile(excel.url, excel.filename);
+        onNotify(`✅ File Excel transaksi berhasil diunduh (${excel.filename})`, 'success');
+      } else {
+        setWhatsappShare({
+          type: 'EXCEL_TRANSAKSI',
+          title: `Transaksi Keuangan (${excel.periodLabel})`,
+          blob: excel.blob,
+          url: excel.url,
+          filename: excel.filename,
+          mimeType: EXCEL_MIME_TYPE,
+          fileFormatLabel: 'File Excel (.xlsx)',
+          defaultMessage: buildTransaksiExcelWhatsAppMessage(
+            {
+              periodLabel: excel.periodLabel,
+              rowCount: excel.rowCount,
+              totalMasuk: excel.totalMasuk,
+              totalKeluar: excel.totalKeluar,
+            },
+            excel.filename
+          ),
+        });
+      }
+    } catch (e: any) {
+      onNotify('Gagal membuat file Excel: ' + (e.message || 'Error'), 'error');
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* 3-Way Segment Control: Transaksi, LAB, RAB */}
@@ -332,6 +405,28 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                   {formatRupiah(trxSummary.selisih)}
                 </strong>
               </div>
+            </div>
+
+            {/* Export Excel & WhatsApp Actions */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={filteredTransactions.length === 0}
+                onClick={() => handleExportTransaksiExcel('download')}
+                className="min-h-[42px] py-2 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 font-semibold rounded-xl text-xs sm:text-sm shadow-2xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>Ekspor Excel (.xlsx)</span>
+              </button>
+              <button
+                type="button"
+                disabled={filteredTransactions.length === 0}
+                onClick={() => handleExportTransaksiExcel('whatsapp')}
+                className="min-h-[42px] py-2 px-3 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>Kirim Excel ke WhatsApp</span>
+              </button>
             </div>
           </div>
 

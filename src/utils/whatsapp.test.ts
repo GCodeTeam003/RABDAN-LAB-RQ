@@ -4,6 +4,7 @@ import {
   formatWhatsAppPhone,
   formatFileSize,
   buildWhatsAppSummaryMessage,
+  buildTransaksiExcelWhatsAppMessage,
   buildWhatsAppSendUrl,
 } from './whatsapp';
 import { LABRecord, RABRecord } from '../types';
@@ -71,6 +72,23 @@ test('buildWhatsAppSummaryMessage builds LAB and RAB summaries accurately', () =
   assert.match(rabMsg, /1 item/);
   assert.match(rabMsg, /1\.500\.000/);
   assert.match(rabMsg, /RAB_RQ_Ulul_Azmi_November_2026\.pdf/);
+});
+
+test('buildTransaksiExcelWhatsAppMessage formats transaction Excel summary accurately', () => {
+  const msg = buildTransaksiExcelWhatsAppMessage(
+    {
+      periodLabel: 'November 2026',
+      rowCount: 47,
+      totalMasuk: 11953000,
+      totalKeluar: 11908000,
+    },
+    'Transaksi_RQ_Ulul_Azmi_November_2026.xlsx'
+  );
+  assert.match(msg, /Rekap Transaksi Keuangan \(Excel\)/);
+  assert.match(msg, /November 2026/);
+  assert.match(msg, /47 catatan/);
+  assert.match(msg, /45\.000/);
+  assert.match(msg, /Transaksi_RQ_Ulul_Azmi_November_2026\.xlsx/);
 });
 
 test('buildWhatsAppSendUrl includes normalized phone when provided and omits when blank', () => {

@@ -4,16 +4,19 @@ import {
   MessageCircle,
   Share2,
   FileText,
+  FileSpreadsheet,
   Smartphone,
 } from 'lucide-react';
-import { formatFileSize, canSharePDFFile } from '../utils/whatsapp';
+import { formatFileSize, canShareFile } from '../utils/whatsapp';
 
 export interface WhatsAppSharePayload {
-  type: 'LAB' | 'RAB';
+  type: 'LAB' | 'RAB' | 'EXCEL_TRANSAKSI';
   title: string;
   blob: Blob;
   url: string;
   filename: string;
+  mimeType?: string;
+  fileFormatLabel?: string;
   defaultMessage: string;
 }
 
@@ -32,12 +35,16 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
   if (!payload) return null;
 
-  const supportsFileShare = canSharePDFFile(payload.blob, payload.filename);
+  const isExcel = payload.type === 'EXCEL_TRANSAKSI';
+  const fileKindLabel = isExcel ? 'Excel' : 'PDF';
+  const mimeType = payload.mimeType || 'application/pdf';
+  const formatBadge = payload.fileFormatLabel || (isExcel ? 'Format .xlsx' : 'Kertas F4');
+  const supportsFileShare = canShareFile(payload.blob, payload.filename, mimeType);
 
   const handleNativeFileShare = async () => {
     if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
       onNotify(
-        'Browser/perangkat ini belum mendukung Kirim File PDF Langsung. Silakan buka melalui browser HP (Chrome/Safari).',
+        `Browser/perangkat ini belum mendukung Kirim File ${fileKindLabel} Langsung. Silakan buka melalui browser HP (Chrome/Safari).`,
         'error'
       );
       return;
@@ -45,22 +52,22 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
     setIsSharingNative(true);
     try {
-      const pdfFile = new File([payload.blob], payload.filename, {
-        type: 'application/pdf',
+      const shareFile = new File([payload.blob], payload.filename, {
+        type: mimeType,
       });
       await navigator.share({
         title: payload.title,
         text: payload.defaultMessage,
-        files: [pdfFile],
+        files: [shareFile],
       });
-      onNotify(`✅ File PDF (${payload.filename}) siap dikirim ke WhatsApp!`, 'success');
+      onNotify(`✅ File ${fileKindLabel} (${payload.filename}) siap dikirim ke WhatsApp!`, 'success');
       onClose();
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         return;
       }
       onNotify(
-        'Browser/perangkat ini tidak mengizinkan lampiran PDF langsung. Gunakan browser HP (Chrome/Safari) yang mendukung Share File.',
+        `Browser/perangkat ini tidak mengizinkan lampiran ${fileKindLabel} langsung. Gunakan browser HP (Chrome/Safari) yang mendukung Share File.`,
         'error'
       );
     } finally {
@@ -84,7 +91,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 id="wa-share-title" className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                Kirim PDF ke WhatsApp
+                Kirim {fileKindLabel} ke WhatsApp
               </h3>
               <p className="text-[11px] text-slate-600 truncate">{payload.title}</p>
             </div>
@@ -101,24 +108,24 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
         {/* Body */}
         <div className="p-4 sm:p-5 space-y-4">
-          {/* Generated PDF File Card */}
+          {/* Generated File Card */}
           <div className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <FileText className="w-4 h-4" />
+              {isExcel ? <FileSpreadsheet className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
             </div>
             <div className="min-w-0">
               <p className="text-xs font-bold text-slate-800 truncate">{payload.filename}</p>
               <p className="text-[11px] text-slate-500">
-                Siap dikirim • {formatFileSize(payload.blob.size)} • Kertas F4
+                Siap dikirim • {formatFileSize(payload.blob.size)} • {formatBadge}
               </p>
             </div>
           </div>
 
-          {/* Single Simplified Option: Kirim File PDF Langsung */}
+          {/* Direct File Share Option */}
           <div className="p-3.5 rounded-xl bg-green-50 border border-green-200 space-y-2.5">
             <div className="flex items-center gap-1.5 text-xs font-bold text-green-900">
               <Smartphone className="w-4 h-4 text-green-700 shrink-0" />
-              <span>Kirim File PDF Langsung (HP / Browser Mendukung)</span>
+              <span>Kirim File {fileKindLabel} Langsung (HP / Browser Mendukung)</span>
             </div>
             <button
               type="button"
@@ -128,7 +135,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             >
               <Share2 className="w-4 h-4 shrink-0" />
               <span>
-                {isSharingNative ? 'Membuka Share...' : 'Kirim File PDF Langsung'}
+                {isSharingNative ? 'Membuka Share...' : `Kirim File ${fileKindLabel} Langsung`}
               </span>
             </button>
             {!supportsFileShare && (
