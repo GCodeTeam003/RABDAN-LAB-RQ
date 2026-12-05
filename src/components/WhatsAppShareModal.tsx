@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   MessageCircle,
@@ -6,8 +6,16 @@ import {
   FileText,
   FileSpreadsheet,
   Smartphone,
+  Download,
+  ExternalLink,
+  CheckCircle2,
+  Info,
 } from 'lucide-react';
-import { formatFileSize, canShareFile } from '../utils/whatsapp';
+import {
+  formatFileSize,
+  canShareFile,
+  buildWhatsAppSendUrl,
+} from '../utils/whatsapp';
 
 export interface WhatsAppSharePayload {
   type: 'LAB' | 'RAB' | 'EXCEL_TRANSAKSI';
@@ -32,6 +40,14 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   onNotify,
 }) => {
   const [isSharingNative, setIsSharingNative] = useState<boolean>(false);
+  const [nativeShareRejected, setNativeShareRejected] = useState<boolean>(false);
+  const [hasDownloaded, setHasDownloaded] = useState<boolean>(false);
+
+  useEffect(() => {
+    setNativeShareRejected(false);
+    setHasDownloaded(false);
+    setIsSharingNative(false);
+  }, [payload?.filename, payload?.url]);
 
   if (!payload) return null;
 
@@ -40,13 +56,27 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
   const mimeType = payload.mimeType || 'application/pdf';
   const formatBadge = payload.fileFormatLabel || (isExcel ? 'Format .xlsx' : 'Kertas F4');
   const supportsFileShare = canShareFile(payload.blob, payload.filename, mimeType);
+  const showDirectShare = supportsFileShare && !nativeShareRejected;
+  const waUrl = buildWhatsAppSendUrl('', payload.defaultMessage);
+
+  const handleDownloadFile = () => {
+    if (!payload.url) return;
+    const link = document.createElement('a');
+    link.href = payload.url;
+    link.download = payload.filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setHasDownloaded(true);
+    onNotify(
+      `✅ File ${fileKindLabel} disimpan (${payload.filename}). Klik Buka WhatsApp untuk melampirkan.`,
+      'success'
+    );
+  };
 
   const handleNativeFileShare = async () => {
     if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
-      onNotify(
-        `Browser/perangkat ini belum mendukung Kirim File ${fileKindLabel} Langsung. Silakan buka melalui browser HP (Chrome/Safari).`,
-        'error'
-      );
+      setNativeShareRejected(true);
       return;
     }
 
@@ -66,10 +96,8 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
       if (err?.name === 'AbortError') {
         return;
       }
-      onNotify(
-        `Browser/perangkat ini tidak mengizinkan lampiran ${fileKindLabel} langsung. Gunakan browser HP (Chrome/Safari) yang mendukung Share File.`,
-        'error'
-      );
+      // Browser blocked direct attachment (e.g. Chrome Android blocking .xlsx): switch cleanly to 2-step download + WA
+      setNativeShareRejected(true);
     } finally {
       setIsSharingNative(false);
     }
@@ -100,7 +128,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal WhatsApp"
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -116,34 +144,80 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
             <div className="min-w-0">
               <p className="text-xs font-bold text-slate-800 truncate">{payload.filename}</p>
               <p className="text-[11px] text-slate-500">
-                Siap dikirim • {formatFileSize(payload.blob.size)} • {formatBadge}
+                Siap dikirim · {formatFileSize(payload.blob.size)} · {formatBadge}
               </p>
             </div>
           </div>
 
-          {/* Direct File Share Option */}
-          <div className="p-3.5 rounded-xl bg-green-50 border border-green-200 space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-green-900">
-              <Smartphone className="w-4 h-4 text-green-700 shrink-0" />
-              <span>Kirim File {fileKindLabel} Langsung (HP / Browser Mendukung)</span>
+          {showDirectShare ? (
+            /* Direct File Share Option (Supported devices/browsers e.g. PDF on Android Chrome, Excel on Safari iOS) */
+            <div className="p-3.5 rounded-xl bg-green-50 border border-green-200 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-green-900">
+                <Smartphone className="w-4 h-4 text-green-700 shrink-0" />
+                <span>Kirim File {fileKindLabel} Langsung</span>
+              </div>
+              <button
+                type="button"
+                disabled={isSharingNative}
+                onClick={handleNativeFileShare}
+                className="w-full min-h-[44px] py-2.5 px-4 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {isSharingNative ? 'Membuka Share...' : `Kirim File ${fileKindLabel} Langsung`}
+                </span>
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={isSharingNative}
-              onClick={handleNativeFileShare}
-              className="w-full py-2.5 px-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-            >
-              <Share2 className="w-4 h-4 shrink-0" />
-              <span>
-                {isSharingNative ? 'Membuka Share...' : `Kirim File ${fileKindLabel} Langsung`}
-              </span>
-            </button>
-            {!supportsFileShare && (
-              <p className="text-[11px] text-green-900/80 leading-snug">
-                Catatan: Opsi kirim file langsung aktif penuh pada browser HP (Chrome/Safari) atau perangkat yang mendukung fitur Share File.
-              </p>
-            )}
-          </div>
+          ) : (
+            /* Reliable 2-Step Download + WhatsApp Workflow (e.g. .xlsx on Chrome Android or Desktop) */
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+              <div className="flex items-start gap-2 text-[11px] sm:text-xs text-slate-700 leading-relaxed">
+                <Info className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                <span>
+                  {isExcel
+                    ? 'Browser Chrome membatasi lampiran file .xlsx secara langsung. Simpan file dulu ke HP/komputer, lalu buka WhatsApp untuk melampirkan filenya.'
+                    : 'Browser ini belum mendukung lampiran file langsung. Simpan file dulu, lalu buka WhatsApp untuk melampirkan filenya.'}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadFile}
+                  className={`w-full min-h-[44px] py-2.5 px-4 font-bold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                    hasDownloaded
+                      ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 hover:bg-emerald-200/70'
+                      : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                  }`}
+                >
+                  {hasDownloaded ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  ) : (
+                    <Download className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {hasDownloaded
+                      ? `1. File ${fileKindLabel} Tersimpan (Unduh Lagi)`
+                      : `1. Unduh File ${fileKindLabel} (${isExcel ? '.xlsx' : '.pdf'})`}
+                  </span>
+                </button>
+
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`w-full min-h-[44px] py-2.5 px-4 font-bold rounded-xl text-xs sm:text-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                    hasDownloaded
+                      ? 'bg-green-600 hover:bg-green-700 text-white'
+                      : 'bg-white hover:bg-green-50 text-green-800 border border-green-300'
+                  }`}
+                >
+                  <ExternalLink className="w-4 h-4 shrink-0" />
+                  <span>2. Buka WhatsApp &amp; Lampirkan File</span>
+                </a>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
