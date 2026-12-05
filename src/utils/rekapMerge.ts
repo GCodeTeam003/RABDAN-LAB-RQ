@@ -1,4 +1,4 @@
-import { RekapMergeGroup, TransaksiRecord } from '../types';
+import { LABRecord, RekapMergeGroup, TransaksiRecord } from '../types';
 import { BULAN_NAMES } from './formatters';
 
 export interface RekapRow {
@@ -406,3 +406,215 @@ export function suggestDuplicateMergeGroups(
 
   return newGroups;
 }
+
+export interface MergeGroupColor {
+  name: string;
+  hex: string;
+  dotClass: string;
+  ringClass: string;
+  textClass: string;
+  softBgClass: string;
+}
+
+export const MERGE_GROUP_COLORS: MergeGroupColor[] = [
+  {
+    name: 'Merah',
+    hex: '#ef4444',
+    dotClass: 'bg-red-500',
+    ringClass: 'ring-red-200',
+    textClass: 'text-red-700',
+    softBgClass: 'bg-red-50/45 hover:bg-red-50/75',
+  },
+  {
+    name: 'Biru',
+    hex: '#3b82f6',
+    dotClass: 'bg-blue-500',
+    ringClass: 'ring-blue-200',
+    textClass: 'text-blue-700',
+    softBgClass: 'bg-blue-50/45 hover:bg-blue-50/75',
+  },
+  {
+    name: 'Ungu',
+    hex: '#8b5cf6',
+    dotClass: 'bg-violet-500',
+    ringClass: 'ring-violet-200',
+    textClass: 'text-violet-700',
+    softBgClass: 'bg-violet-50/45 hover:bg-violet-50/75',
+  },
+  {
+    name: 'Oranye',
+    hex: '#f59e0b',
+    dotClass: 'bg-amber-500',
+    ringClass: 'ring-amber-200',
+    textClass: 'text-amber-800',
+    softBgClass: 'bg-amber-50/50 hover:bg-amber-50/80',
+  },
+  {
+    name: 'Pink',
+    hex: '#ec4899',
+    dotClass: 'bg-pink-500',
+    ringClass: 'ring-pink-200',
+    textClass: 'text-pink-700',
+    softBgClass: 'bg-pink-50/45 hover:bg-pink-50/75',
+  },
+  {
+    name: 'Biru Muda',
+    hex: '#06b6d4',
+    dotClass: 'bg-cyan-500',
+    ringClass: 'ring-cyan-200',
+    textClass: 'text-cyan-800',
+    softBgClass: 'bg-cyan-50/45 hover:bg-cyan-50/75',
+  },
+  {
+    name: 'Indigo',
+    hex: '#6366f1',
+    dotClass: 'bg-indigo-500',
+    ringClass: 'ring-indigo-200',
+    textClass: 'text-indigo-700',
+    softBgClass: 'bg-indigo-50/45 hover:bg-indigo-50/75',
+  },
+  {
+    name: 'Teal',
+    hex: '#14b8a6',
+    dotClass: 'bg-teal-500',
+    ringClass: 'ring-teal-200',
+    textClass: 'text-teal-800',
+    softBgClass: 'bg-teal-50/45 hover:bg-teal-50/75',
+  },
+];
+
+export interface RiwayatMergeBadgeInfo {
+  groupKey: string;
+  groupId: string;
+  groupLabel: string;
+  memberCount: number;
+  positionInGroup: number;
+  visibleCount: number;
+  color: MergeGroupColor;
+}
+
+export interface RiwayatTransaksiItem {
+  trx: TransaksiRecord;
+  mergeInfo: RiwayatMergeBadgeInfo | null;
+}
+
+/**
+ * Orders and decorates filtered transactions for Menu Riwayat -> Transaksi:
+ * - Transactions belonging to the same RekapMergeGroup share a distinct color dot (starting with Red).
+ * - Merged siblings are brought consecutively next to each other at the first-seen position,
+ *   sorted chronologically ascending by date (e.g. tanggal 02 on top, tanggal 28 directly below).
+ */
+export function groupAndDecorateRiwayatTransactions(
+  filteredTransactions: TransaksiRecord[],
+  labs: LABRecord[],
+  allTransactions?: TransaksiRecord[]
+): RiwayatTransaksiItem[] {
+  const filtered = filteredTransactions || [];
+  if (filtered.length === 0) return [];
+
+  const universe = allTransactions || filtered;
+  const trxIdsByLab = new Map<string, Set<string>>();
+  universe.forEach((t) => {
+    if (!t.idLAB || !t.id) return;
+    let set = trxIdsByLab.get(t.idLAB);
+    if (!set) {
+      set = new Set<string>();
+      trxIdsByLab.set(t.idLAB, set);
+    }
+    set.add(t.id);
+  });
+
+  interface GroupMeta {
+    groupKey: string;
+    groupId: string;
+    groupLabel: string;
+    memberCount: number;
+    color: MergeGroupColor;
+  }
+
+  const groupMetaByTrxKey = new Map<string, GroupMeta>();
+  let colorCounter = 0;
+
+  (labs || []).forEach((lab) => {
+    const labGroups = Array.isArray(lab.rekapMergeGroups) ? lab.rekapMergeGroups : [];
+    const labTrxSet = trxIdsByLab.get(lab.id) || new Set<string>();
+
+    labGroups.forEach((group) => {
+      if (!group || !Array.isArray(group.transaksiIds)) return;
+      const validIds = [...new Set(group.transaksiIds)].filter((id) => labTrxSet.has(id));
+      if (validIds.length < 2) return;
+
+      const groupKey = `${lab.id}::${group.id}`;
+      const color = MERGE_GROUP_COLORS[colorCounter % MERGE_GROUP_COLORS.length];
+      colorCounter++;
+
+      const meta: GroupMeta = {
+        groupKey,
+        groupId: group.id,
+        groupLabel: (group.keterangan || '').trim() || `Gabungan (${validIds.length}x)`,
+        memberCount: validIds.length,
+        color,
+      };
+
+      validIds.forEach((id) => {
+        const trxLookupKey = `${lab.id}::${id}`;
+        if (!groupMetaByTrxKey.has(trxLookupKey)) {
+          groupMetaByTrxKey.set(trxLookupKey, meta);
+        }
+      });
+    });
+  });
+
+  if (groupMetaByTrxKey.size === 0) {
+    return filtered.map((trx) => ({ trx, mergeInfo: null }));
+  }
+
+  // Bucket visible transactions by groupKey and sort each cluster chronologically (earlier date on top)
+  const visibleClusterByGroup = new Map<string, TransaksiRecord[]>();
+  filtered.forEach((trx) => {
+    const meta = groupMetaByTrxKey.get(`${trx.idLAB}::${trx.id}`);
+    if (!meta) return;
+    const list = visibleClusterByGroup.get(meta.groupKey) || [];
+    list.push(trx);
+    visibleClusterByGroup.set(meta.groupKey, list);
+  });
+
+  visibleClusterByGroup.forEach((list) => {
+    list.sort((a, b) => (a.tanggal || '').localeCompare(b.tanggal || ''));
+  });
+
+  const emittedGroups = new Set<string>();
+  const result: RiwayatTransaksiItem[] = [];
+
+  filtered.forEach((trx) => {
+    const meta = groupMetaByTrxKey.get(`${trx.idLAB}::${trx.id}`);
+    if (!meta) {
+      result.push({ trx, mergeInfo: null });
+      return;
+    }
+
+    if (emittedGroups.has(meta.groupKey)) {
+      return;
+    }
+    emittedGroups.add(meta.groupKey);
+
+    const members = visibleClusterByGroup.get(meta.groupKey) || [trx];
+    members.forEach((member, idx) => {
+      result.push({
+        trx: member,
+        mergeInfo: {
+          groupKey: meta.groupKey,
+          groupId: meta.groupId,
+          groupLabel: meta.groupLabel,
+          memberCount: meta.memberCount,
+          positionInGroup: idx,
+          visibleCount: members.length,
+          color: meta.color,
+        },
+      });
+    });
+  });
+
+  return result;
+}
+

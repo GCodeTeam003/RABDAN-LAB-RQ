@@ -7,8 +7,10 @@ import {
   getLabMonthDateOptions,
   buildLabCalendarMonths,
   isDateInLabPeriod,
+  groupAndDecorateRiwayatTransactions,
+  MERGE_GROUP_COLORS,
 } from './rekapMerge';
-import { RekapMergeGroup, TransaksiRecord } from '../types';
+import { LABRecord, RekapMergeGroup, TransaksiRecord } from '../types';
 
 const sampleTrx: TransaksiRecord[] = [
   { id: 't1', idLAB: 'lab1', tanggal: '2026-11-02', keterangan: 'Uang masuk', masuk: 9453000, keluar: 0 },
@@ -134,4 +136,60 @@ test('isDateInLabPeriod validates empty optional dates, accepts in-month dates, 
   assert.equal(isDateInLabPeriod('2026-12-15', 'November', 2026), false);
   assert.equal(isDateInLabPeriod('2025-11-15', 'November', 2026), false);
   assert.equal(isDateInLabPeriod('2026-11-31', 'November', 2026), false);
+});
+
+test('groupAndDecorateRiwayatTransactions places merged transactions adjacently in ascending date order with distinct dot colors', () => {
+  // Simulate newest-first order where tanggal 28 appears at index 0 and tanggal 02 appears at index 3
+  const newestFirst: TransaksiRecord[] = [
+    { id: 't7', idLAB: 'lab1', tanggal: '2026-11-28', keterangan: 'Belanja Dapur', masuk: 0, keluar: 1000000 },
+    { id: 't5', idLAB: 'lab1', tanggal: '2026-11-15', keterangan: 'Konsumsi kajian', masuk: 0, keluar: 120000 },
+    { id: 't3', idLAB: 'lab1', tanggal: '2026-11-03', keterangan: 'Listrik', masuk: 0, keluar: 400000 },
+    { id: 't2', idLAB: 'lab1', tanggal: '2026-11-02', keterangan: 'Belanja Dapur', masuk: 0, keluar: 1000000 },
+    { id: 't1', idLAB: 'lab1', tanggal: '2026-11-02', keterangan: 'Konsumsi kajian', masuk: 0, keluar: 108000 },
+  ];
+
+  const lab: LABRecord = {
+    id: 'lab1',
+    nomor: '001/YMU/RQ/XI/2026',
+    bulan: 'November',
+    tahun: 2026,
+    tanggal: '2026-11-30',
+    kota: 'Kibang Budi Jaya',
+    ketuaRQ: 'AL MUTAQIN',
+    bendaharaRQ: 'HAMIDAH',
+    saldoAwal: 0,
+    totalMasuk: 0,
+    totalKeluar: 2628000,
+    saldoAkhir: -2628000,
+    trxCount: 5,
+    hasLink: false,
+    rekapMergeGroups: [
+      { id: 'g-dapur', keterangan: 'Belanja Dapur (2x)', transaksiIds: ['t2', 't7'] },
+      { id: 'g-kajian', keterangan: 'Konsumsi kajian (2x)', transaksiIds: ['t1', 't5'] },
+    ],
+  };
+
+  const decorated = groupAndDecorateRiwayatTransactions(newestFirst, [lab], newestFirst);
+  assert.equal(decorated.length, 5);
+
+  // First cluster (Belanja Dapur): 02 Nov directly on top, 28 Nov directly below, Red dot
+  assert.equal(decorated[0].trx.id, 't2');
+  assert.equal(decorated[0].trx.tanggal, '2026-11-02');
+  assert.equal(decorated[1].trx.id, 't7');
+  assert.equal(decorated[1].trx.tanggal, '2026-11-28');
+  assert.equal(decorated[0].mergeInfo?.color.name, MERGE_GROUP_COLORS[0].name);
+  assert.equal(decorated[0].mergeInfo?.color.name, 'Merah');
+  assert.equal(decorated[1].mergeInfo?.color.name, 'Merah');
+  assert.equal(decorated[0].mergeInfo?.positionInGroup, 0);
+  assert.equal(decorated[1].mergeInfo?.positionInGroup, 1);
+
+  // Second cluster (Konsumsi kajian): 02 Nov on top, 15 Nov directly below, Blue dot
+  assert.equal(decorated[2].trx.id, 't1');
+  assert.equal(decorated[3].trx.id, 't5');
+  assert.equal(decorated[2].mergeInfo?.color.name, 'Biru');
+  assert.equal(decorated[3].mergeInfo?.color.name, 'Biru');
+
+  // Unmerged transaction has null mergeInfo
+  assert.equal(decorated[4].trx.id, 't3');
+  assert.equal(decorated[4].mergeInfo, null);
 });

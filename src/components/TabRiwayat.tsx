@@ -31,7 +31,10 @@ import {
 import { WhatsAppShareModal, WhatsAppSharePayload } from './WhatsAppShareModal';
 import { GabungRekapModal } from './GabungRekapModal';
 import { buildWhatsAppSummaryMessage } from '../utils/whatsapp';
-import { buildMergedRekapRows } from '../utils/rekapMerge';
+import {
+  buildMergedRekapRows,
+  groupAndDecorateRiwayatTransactions,
+} from '../utils/rekapMerge';
 
 interface TabRiwayatProps {
   labList: LABRecord[];
@@ -127,6 +130,11 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
       return true;
     });
   }, [transaksiList, searchQuery, filterLabId, filterType]);
+
+  // Group merged transactions adjacent to each other (earlier date on top) with distinct color indicators
+  const decoratedTransactions = useMemo(() => {
+    return groupAndDecorateRiwayatTransactions(filteredTransactions, labList, transaksiList);
+  }, [filteredTransactions, labList, transaksiList]);
 
   // Aggregate sums for filtered transactions
   const trxSummary = useMemo(() => {
@@ -338,12 +346,44 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
               </p>
             </div>
           ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100 overflow-hidden">
-              {filteredTransactions.map((trx, idx) => {
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              {decoratedTransactions.map(({ trx, mergeInfo }, idx) => {
                 const linkedLab = labList.find((l) => l.id === trx.idLAB);
                 const isMasuk = Number(trx.masuk) > 0;
+                const prevMergeKey = idx > 0 ? decoratedTransactions[idx - 1]?.mergeInfo?.groupKey : null;
+                const nextMergeKey =
+                  idx < decoratedTransactions.length - 1
+                    ? decoratedTransactions[idx + 1]?.mergeInfo?.groupKey
+                    : null;
+                const isSameGroupAsPrev = Boolean(mergeInfo && prevMergeKey === mergeInfo.groupKey);
+                const isSameGroupAsNext = Boolean(mergeInfo && nextMergeKey === mergeInfo.groupKey);
+
+                const dividerClass =
+                  idx === 0
+                    ? ''
+                    : isSameGroupAsPrev
+                      ? 'border-t border-dashed border-slate-200/80'
+                      : 'border-t border-slate-100';
+
+                const verticalPadClass = mergeInfo
+                  ? isSameGroupAsPrev && isSameGroupAsNext
+                    ? 'py-2 px-3 sm:px-4'
+                    : isSameGroupAsPrev
+                      ? 'pt-2 pb-3 sm:pt-2.5 sm:pb-3.5 px-3 sm:px-4'
+                      : isSameGroupAsNext
+                        ? 'pt-3 pb-2 sm:pt-3.5 sm:pb-2.5 px-3 sm:px-4'
+                        : 'p-3 sm:p-4'
+                  : 'p-3 sm:p-4';
+
                 return (
-                  <div key={trx.id || idx} className="p-3 sm:p-4 flex items-center justify-between gap-3 text-xs hover:bg-slate-50/70 transition-colors">
+                  <div
+                    key={trx.id || idx}
+                    data-merge-group={mergeInfo ? mergeInfo.groupId : undefined}
+                    data-merge-color={mergeInfo ? mergeInfo.color.name : undefined}
+                    className={`${dividerClass} ${verticalPadClass} flex items-center justify-between gap-3 text-xs transition-colors ${
+                      mergeInfo ? mergeInfo.color.softBgClass : 'hover:bg-slate-50/70'
+                    }`}
+                  >
                     <div className="min-w-0 flex items-start gap-2.5">
                       <div
                         className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
@@ -355,16 +395,33 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                         {isMasuk ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
                       </div>
                       <div className="min-w-0 space-y-0.5">
-                        <div className="font-semibold text-slate-900 text-xs sm:text-sm truncate">
-                          {trx.keterangan || '(Tanpa keterangan)'}
+                        <div className="flex items-center gap-2 min-w-0">
+                          {mergeInfo && (
+                            <span
+                              className={`w-3 h-3 rounded-full shrink-0 ring-2 ${mergeInfo.color.dotClass} ${mergeInfo.color.ringClass}`}
+                              title={`Digabung ke "${mergeInfo.groupLabel}" (Tanda ${mergeInfo.color.name})`}
+                              aria-label={`Tanda gabung ${mergeInfo.color.name}: ${mergeInfo.groupLabel}`}
+                            />
+                          )}
+                          <span className="font-semibold text-slate-900 text-xs sm:text-sm truncate">
+                            {trx.keterangan || '(Tanpa keterangan)'}
+                          </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
                           <span>{formatTanggalIndonesia(trx.tanggal)}</span>
                           {linkedLab && (
                             <>
-                              <span>&bull;</span>
-                              <span className="font-medium text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/60">
+                              <span aria-hidden="true">·</span>
+                              <span className="font-medium text-emerald-800">
                                 {linkedLab.bulan} {linkedLab.tahun}
+                              </span>
+                            </>
+                          )}
+                          {mergeInfo && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className={`font-semibold ${mergeInfo.color.textClass}`}>
+                                Gabung: {mergeInfo.groupLabel}
                               </span>
                             </>
                           )}
@@ -373,7 +430,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <div className="text-right">
+                      <div className="text-right tabular-nums">
                         {isMasuk ? (
                           <span className="font-bold text-emerald-600 block text-xs sm:text-sm">
                             +{formatRupiah(trx.masuk)}
