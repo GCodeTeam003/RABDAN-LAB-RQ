@@ -123,3 +123,40 @@ test('generateTransaksiExcelBlob outputs valid XLSX workbook readable by SheetJS
   assert.equal(totalRow[5], 2000000);
   assert.equal(totalRow[6], 7953000);
 });
+
+test('buildTransaksiExcelData handles negative LAB saldoAwal accurately', () => {
+  const negLab: LABRecord = {
+    ...sampleLab,
+    id: 'lab-des-2026',
+    bulan: 'Desember',
+    saldoAwal: -961000,
+  };
+  const trxs: TransaksiRecord[] = [
+    {
+      id: 'td1',
+      idLAB: 'lab-des-2026',
+      tanggal: '2026-12-02',
+      keterangan: 'Infaq Awal Bulan',
+      masuk: 1500000,
+      keluar: 0,
+    },
+    {
+      id: 'td2',
+      idLAB: 'lab-des-2026',
+      tanggal: '2026-12-05',
+      keterangan: 'Belanja Dapur',
+      masuk: 0,
+      keluar: 200000,
+    },
+  ];
+  const data = buildTransaksiExcelData(trxs, [negLab], {
+    selectedLab: negLab,
+    isFiltered: false,
+    allTransactions: trxs,
+  });
+  assert.equal(data.openingSaldo, -961000);
+  assert.equal(data.rows[0].saldo, 539000);
+  assert.equal(data.rows[1].saldo, 339000);
+  assert.equal(data.closingSaldo, 339000);
+});
+

@@ -153,3 +153,36 @@ test('computeUpdatedRABRecord recalculates total and itemCount accurately', () =
   assert.equal(updated2.itemCount, 1);
   assert.equal(updated2.total, 3500000);
 });
+
+test('calculateLABBalance and computeLABRecord support negative saldoAwal accurately', () => {
+  const res = calculateLABBalance(-961000, [
+    { masuk: 1500000, keluar: 0 },
+    { masuk: 0, keluar: 200000 },
+  ]);
+  assert.equal(res.saldoAwal, -961000);
+  assert.equal(res.saldoAkhir, 339000);
+  assert.equal(formatRupiah(-961000), 'Rp -961.000');
+
+  const computed = computeLABRecord(
+    {
+      id: 'lab-neg',
+      nomor: '002/YMU/RQ/XII/2026',
+      bulan: 'Desember',
+      tahun: 2026,
+      tanggal: '2026-12-01',
+      kota: 'Kibang Budi Jaya',
+      ketuaRQ: 'AL MUTAQIN',
+      bendaharaRQ: 'HAMIDAH FAUZIYAH',
+      saldoAwal: -961000,
+      totalMasuk: 0,
+      totalKeluar: 0,
+      saldoAkhir: -961000,
+      trxCount: 0,
+      hasLink: true,
+    },
+    [{ id: 't1', idLAB: 'lab-neg', tanggal: '2026-12-02', keterangan: 'Infaq', masuk: 500000, keluar: 0 }]
+  );
+  assert.equal(computed.saldoAwal, -961000);
+  assert.equal(computed.saldoAkhir, -461000);
+});
+

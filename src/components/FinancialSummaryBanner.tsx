@@ -146,7 +146,12 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
               <Coins className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1 font-bold text-slate-900 text-xs sm:text-sm truncate" title={formatRupiah(saldoAwal)}>
+          <div
+            className={`mt-1 font-bold text-xs sm:text-sm truncate tabular-nums ${
+              saldoAwal < 0 ? 'text-rose-700' : 'text-slate-900'
+            }`}
+            title={formatRupiah(saldoAwal)}
+          >
             {formatRupiah(saldoAwal)}
           </div>
           <span className="text-[10px] text-slate-400 mt-0.5 truncate">Kas Permulaan</span>
@@ -202,7 +207,12 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
               <Wallet className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1 font-black text-white text-sm sm:text-base tracking-tight truncate" title={formatRupiah(saldoAkhir)}>
+          <div
+            className={`mt-1 font-black text-sm sm:text-base tracking-tight truncate tabular-nums ${
+              saldoAkhir < 0 ? 'text-rose-200' : 'text-white'
+            }`}
+            title={formatRupiah(saldoAkhir)}
+          >
             {formatRupiah(saldoAkhir)}
           </div>
           <div className="text-[10px] text-emerald-200 font-medium mt-0.5 flex items-center justify-between">

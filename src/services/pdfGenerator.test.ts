@@ -337,3 +337,30 @@ test('generateLABPDFBlob with rekapMergeGroups compacts Rekapitulasi & PDF page 
   assert.match(mergedPdf, /3\.000\.000,00/);
 });
 
+test('generateLABPDFBlob renders negative saldoAwal and computed saldoAkhir accurately', async () => {
+  const negLab: LABRecord = {
+    id: 'lab-neg-pdf',
+    nomor: '002/YMU/RQ/XII/2026',
+    bulan: 'Desember',
+    tahun: 2026,
+    tanggal: '2026-12-31',
+    kota: 'Kibang Budi Jaya',
+    ketuaRQ: 'AL MUTAQIN',
+    bendaharaRQ: 'HAMIDAH FAUZIYAH',
+    saldoAwal: -961000,
+    totalMasuk: 1500000,
+    totalKeluar: 200000,
+    saldoAkhir: 339000,
+    trxCount: 2,
+    hasLink: false,
+  };
+  const trxs: TransaksiRecord[] = [
+    { id: 't1', idLAB: 'lab-neg-pdf', tanggal: '2026-12-02', keterangan: 'Infaq', masuk: 1500000, keluar: 0 },
+    { id: 't2', idLAB: 'lab-neg-pdf', tanggal: '2026-12-05', keterangan: 'Dapur', masuk: 0, keluar: 200000 },
+  ];
+  const pdfText = await generateLABPDFBlob(negLab, trxs).blob.text();
+  assert.match(pdfText, /-961\.000,00/);
+  assert.match(pdfText, /339\.000,00/);
+});
+
+

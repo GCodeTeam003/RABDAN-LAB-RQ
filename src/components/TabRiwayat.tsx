@@ -59,6 +59,7 @@ interface TabRiwayatProps {
   onEditTanggalLAB?: (lab: LABRecord) => void;
   onEditTanggalRAB?: (rab: RABRecord) => void;
   onEditRAB?: (rab: RABRecord) => void;
+  onEditSaldoAwalLAB?: (lab: LABRecord) => void;
   onUpdateLABRekapMerge?: (
     updatedLab: LABRecord,
     groups: RekapMergeGroup[],
@@ -80,6 +81,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
   onEditTanggalLAB,
   onEditTanggalRAB,
   onEditRAB,
+  onEditSaldoAwalLAB,
   onUpdateLABRekapMerge,
 }) => {
   // Segment: 'transaksi' (Default so user sees all transaction history immediately), 'lab', 'rab'
@@ -626,26 +628,61 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                   {/* Real-time Stats Grid: Saldo Awal | Masuk | Keluar | Saldo Akhir */}
                   <div className="grid grid-cols-4 gap-1.5 p-3 bg-slate-50 rounded-xl border border-slate-100 text-center text-[10px] sm:text-xs">
                     <div>
-                      <span className="text-slate-500 block">Saldo Awal</span>
-                      <strong className="text-slate-800 text-xs sm:text-sm block mt-0.5 truncate" title={formatRupiah(l.saldoAwal)}>
+                      <div className="flex items-center justify-center gap-1">
+                        <span className="text-slate-500">Saldo Awal</span>
+                        {onEditSaldoAwalLAB && (
+                          <button
+                            type="button"
+                            onClick={() => onEditSaldoAwalLAB(l)}
+                            aria-label={`Ubah Saldo Awal LAB ${l.bulan} ${l.tahun}`}
+                            title="Ubah Saldo Awal (termasuk nilai minus)"
+                            className="p-0.5 text-slate-400 hover:text-blue-700 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                      <strong
+                        className={`text-xs sm:text-sm block mt-0.5 truncate tabular-nums ${
+                          l.saldoAwal < 0 ? 'text-rose-700' : 'text-slate-800'
+                        }`}
+                        title={formatRupiah(l.saldoAwal)}
+                      >
                         {formatRupiah(l.saldoAwal)}
                       </strong>
                     </div>
                     <div>
                       <span className="text-emerald-800 block font-semibold">Masuk</span>
-                      <strong className="text-emerald-700 text-xs sm:text-sm block mt-0.5 truncate" title={formatRupiah(l.totalMasuk)}>
+                      <strong className="text-emerald-700 text-xs sm:text-sm block mt-0.5 truncate tabular-nums" title={formatRupiah(l.totalMasuk)}>
                         +{formatRupiah(l.totalMasuk)}
                       </strong>
                     </div>
                     <div>
                       <span className="text-rose-800 block font-semibold">Keluar</span>
-                      <strong className="text-rose-700 text-xs sm:text-sm block mt-0.5 truncate" title={formatRupiah(l.totalKeluar)}>
+                      <strong className="text-rose-700 text-xs sm:text-sm block mt-0.5 truncate tabular-nums" title={formatRupiah(l.totalKeluar)}>
                         -{formatRupiah(l.totalKeluar)}
                       </strong>
                     </div>
-                    <div className="bg-emerald-100/70 p-1 rounded-lg border border-emerald-200">
-                      <span className="text-emerald-900 block font-bold">Saldo Akhir</span>
-                      <strong className="text-emerald-800 text-xs sm:text-sm block mt-0.5 truncate" title={formatRupiah(l.saldoAkhir)}>
+                    <div
+                      className={`p-1 rounded-lg border ${
+                        l.saldoAkhir < 0
+                          ? 'bg-rose-50 border-rose-200'
+                          : 'bg-emerald-100/70 border-emerald-200'
+                      }`}
+                    >
+                      <span
+                        className={`block font-bold ${
+                          l.saldoAkhir < 0 ? 'text-rose-900' : 'text-emerald-900'
+                        }`}
+                      >
+                        Saldo Akhir
+                      </span>
+                      <strong
+                        className={`text-xs sm:text-sm block mt-0.5 truncate tabular-nums ${
+                          l.saldoAkhir < 0 ? 'text-rose-700' : 'text-emerald-800'
+                        }`}
+                        title={formatRupiah(l.saldoAkhir)}
+                      >
                         {formatRupiah(l.saldoAkhir)}
                       </strong>
                     </div>
@@ -666,7 +703,9 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                     <div className="border-t border-slate-100 pt-2 space-y-1.5 text-xs">
                       <div className="flex justify-between text-[11px] text-slate-600 bg-slate-100 p-2 rounded-lg font-semibold">
                         <span>Saldo Awal Kas Permulaan:</span>
-                        <span>{formatRupiah(l.saldoAwal)}</span>
+                        <span className={l.saldoAwal < 0 ? 'text-rose-700' : undefined}>
+                          {formatRupiah(l.saldoAwal)}
+                        </span>
                       </div>
                       {matchingTrx.length === 0 ? (
                         <p className="text-center text-slate-400 py-3 italic text-[11px]">

@@ -12,9 +12,10 @@ import { UnauthorizedDomainModal } from './components/UnauthorizedDomainModal';
 import { EditTransaksiModal } from './components/EditTransaksiModal';
 import { EditTanggalSuratModal } from './components/EditTanggalSuratModal';
 import { EditRABModal } from './components/EditRABModal';
+import { EditSaldoAwalModal } from './components/EditSaldoAwalModal';
 import { FinancialSummaryBanner } from './components/FinancialSummaryBanner';
 import { LABRecord, RABRecord, RekapMergeGroup, TransaksiRecord } from './types';
-import { computeLABRecord } from './utils/formatters';
+import { computeLABRecord, formatRupiah } from './utils/formatters';
 import {
   fetchSharedData,
   persistLAB,
@@ -57,6 +58,7 @@ export default function App() {
   const [editingTrx, setEditingTrx] = useState<TransaksiRecord | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false);
   const [editingRAB, setEditingRAB] = useState<RABRecord | null>(null);
+  const [editingSaldoAwalLab, setEditingSaldoAwalLab] = useState<LABRecord | null>(null);
   const [editingTanggalSurat, setEditingTanggalSurat] = useState<{
     type: 'LAB' | 'RAB';
     item: LABRecord | RABRecord;
@@ -484,6 +486,20 @@ export default function App() {
     );
   };
 
+  const handleSaveEditSaldoAwalLAB = async (lab: LABRecord, newSaldoAwal: number) => {
+    const matchingTrx = transaksiList.filter((t) => t.idLAB === lab.id);
+    const computed = computeLABRecord({ ...lab, saldoAwal: newSaldoAwal }, matchingTrx);
+
+    setLabList((prev) => prev.map((l) => (l.id === computed.id ? computed : l)));
+    await updateExistingLAB(computed);
+    await loadSharedData(true);
+
+    showToast(
+      `✅ Saldo Awal LAB ${computed.bulan} ${computed.tahun} diperbarui menjadi ${formatRupiah(newSaldoAwal)}`,
+      'success'
+    );
+  };
+
   const handleResetDatabase = () => {
     setConfirmModal({
       isOpen: true,
@@ -620,6 +636,7 @@ export default function App() {
               onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
               onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
               onEditRAB={(rab) => setEditingRAB(rab)}
+              onEditSaldoAwalLAB={(lab) => setEditingSaldoAwalLab(lab)}
               onUpdateLABRekapMerge={handleSaveLABRekapMerge}
             />
           )}
@@ -702,6 +719,18 @@ export default function App() {
         onClose={() => setEditingRAB(null)}
         rab={editingRAB ? (rabList.find((r) => r.id === editingRAB.id) || editingRAB) : null}
         onSave={handleSaveEditRAB}
+        onNotify={showToast}
+      />
+
+      <EditSaldoAwalModal
+        isOpen={!!editingSaldoAwalLab}
+        onClose={() => setEditingSaldoAwalLab(null)}
+        lab={
+          editingSaldoAwalLab
+            ? (labList.find((l) => l.id === editingSaldoAwalLab.id) || editingSaldoAwalLab)
+            : null
+        }
+        onSave={handleSaveEditSaldoAwalLAB}
         onNotify={showToast}
       />
 
