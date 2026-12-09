@@ -9,6 +9,8 @@ import {
   findMatchingRABForPeriod,
   groupTransactionsByTag,
   getEffectiveRekapTagLabel,
+  getAvailableRekapYears,
+  groupTransactionsByYear,
   NO_TAG_LABEL,
   AUTO_INCOME_TAG_LABEL,
 } from './rekapTag.ts';
@@ -277,5 +279,160 @@ describe('groupTransactionsByTag', () => {
       assert.equal('tag' in row, false);
       assert.equal(row.keterangan.includes('Belanja Dapur'), false);
     });
+  });
+});
+
+describe('groupTransactionsByYear (Rekapitulasi per Tahun)', () => {
+  const labs2025And2026: LABRecord[] = [
+    makeLAB({ id: 'lab-nov-2026', bulan: 'November', tahun: 2026 }),
+    makeLAB({ id: 'lab-dec-2026', bulan: 'Desember', tahun: 2026 }),
+    makeLAB({ id: 'lab-dec-2025', bulan: 'Desember', tahun: 2025 }),
+  ];
+
+  const rabs: RABRecord[] = [
+    makeRAB({
+      id: 'rab-nov-2026',
+      bulan: 'November',
+      tahun: 2026,
+      items: [
+        { id: 'r1', rincian: 'Belanja Dapur', jumlah: 2000000 },
+        { id: 'r2', rincian: 'Listrik', jumlah: 500000 },
+      ],
+    }),
+    makeRAB({
+      id: 'rab-dec-2026',
+      bulan: 'Desember',
+      tahun: 2026,
+      items: [
+        { id: 'r3', rincian: 'Belanja Dapur', jumlah: 2500000 },
+        { id: 'r4', rincian: 'Listrik', jumlah: 500000 },
+      ],
+    }),
+  ];
+
+  const multiYearTransactions: TransaksiRecord[] = [
+    makeTrx({
+      id: 'y1',
+      idLAB: 'lab-nov-2026',
+      tanggal: '2026-11-05',
+      keterangan: 'Infaq November',
+      masuk: 5000000,
+    }),
+    makeTrx({
+      id: 'y2',
+      idLAB: 'lab-dec-2026',
+      tanggal: '2026-12-03',
+      keterangan: 'Infaq Desember',
+      masuk: 6000000,
+    }),
+    makeTrx({
+      id: 'y3',
+      idLAB: 'lab-nov-2026',
+      tanggal: '2026-11-10',
+      keterangan: 'Beras November',
+      keluar: 1000000,
+      tag: 'Belanja Dapur',
+    }),
+    makeTrx({
+      id: 'y4',
+      idLAB: 'lab-dec-2026',
+      tanggal: '2026-12-12',
+      keterangan: 'Lauk Desember',
+      keluar: 1250000,
+      tag: ' belanja dapur ',
+    }),
+    makeTrx({
+      id: 'y5',
+      idLAB: 'lab-nov-2026',
+      tanggal: '2026-11-18',
+      keterangan: 'Token Listrik Nov',
+      keluar: 300000,
+      tag: 'Listrik',
+    }),
+    makeTrx({
+      id: 'y6',
+      idLAB: 'lab-dec-2025',
+      tanggal: '2025-12-20',
+      keterangan: 'Belanja Tahun Lalu',
+      keluar: 750000,
+      tag: 'Belanja Dapur',
+    }),
+  ];
+
+  it('extracts available years sorted newest-first across LAB, RAB, and transactions', () => {
+    const years = getAvailableRekapYears(labs2025And2026, multiYearTransactions, rabs);
+    assert.deepEqual(years, [2026, 2025]);
+  });
+
+  it('sums monthly totals per tag/golongan across 1 full year and preserves monthly breakdown', () => {
+    const annual2026 = groupTransactionsByYear(multiYearTransactions, {
+      year: 2026,
+      labList: labs2025And2026,
+      rabList: rabs,
+      typeFilter: 'all',
+    });
+
+    assert.equal(annual2026.year, 2026);
+    assert.equal(annual2026.totalTransactions, 5);
+    assert.equal(annual2026.activeMonthCount, 2);
+    assert.equal(annual2026.grandTotalMasuk, 11000000);
+    assert.equal(annual2026.grandTotalKeluar, 2550000);
+
+    const anggaran = annual2026.groups.find((g) => g.tagLabel === 'Anggaran');
+    assert.ok(anggaran);
+    assert.equal(anggaran.isAutoIncome, true);
+    assert.equal(anggaran.totalMasuk, 11000000);
+    assert.equal(anggaran.activeMonthCount, 2);
+    assert.deepEqual(
+      anggaran.monthlyBreakdown.map((m) => ({ month: m.monthName, masuk: m.totalMasuk })),
+      [
+        { month: 'November', masuk: 5000000 },
+        { month: 'Desember', masuk: 6000000 },
+      ]
+    );
+
+    const dapur = annual2026.groups.find((g) => g.tagLabel === 'Belanja Dapur');
+    assert.ok(dapur);
+    assert.equal(dapur.totalKeluar, 2250000);
+    assert.equal(dapur.annualRabAnggaran, 4500000);
+    assert.equal(dapur.activeMonthCount, 2);
+    assert.deepEqual(
+      dapur.monthlyBreakdown.map((m) => ({ month: m.monthName, keluar: m.totalKeluar })),
+      [
+        { month: 'November', keluar: 1000000 },
+        { month: 'Desember', keluar: 1250000 },
+      ]
+    );
+
+    // 2025 should strictly isolate 2025 data
+    const annual2025 = groupTransactionsByYear(multiYearTransactions, {
+      year: 2025,
+      labList: labs2025And2026,
+      rabList: rabs,
+    });
+    assert.equal(annual2025.totalTransactions, 1);
+    assert.equal(annual2025.grandTotalKeluar, 750000);
+    assert.equal(annual2025.groups[0].tagLabel, 'Belanja Dapur');
+  });
+
+  it('supports typeFilter and searchQuery including "Anggaran" in annual mode', () => {
+    const searchAnggaran = groupTransactionsByYear(multiYearTransactions, {
+      year: 2026,
+      labList: labs2025And2026,
+      rabList: rabs,
+      searchQuery: 'anggaran',
+    });
+    assert.equal(searchAnggaran.groups.length, 1);
+    assert.equal(searchAnggaran.groups[0].tagLabel, 'Anggaran');
+    assert.equal(searchAnggaran.groups[0].totalMasuk, 11000000);
+
+    const keluarOnly = groupTransactionsByYear(multiYearTransactions, {
+      year: 2026,
+      labList: labs2025And2026,
+      rabList: rabs,
+      typeFilter: 'keluar',
+    });
+    assert.equal(keluarOnly.grandTotalMasuk, 0);
+    assert.equal(keluarOnly.grandTotalKeluar, 2550000);
   });
 });

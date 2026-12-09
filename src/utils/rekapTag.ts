@@ -309,3 +309,334 @@ export function groupTransactionsByTag(
     grandTotalActivity: grandTotalMasuk + grandTotalKeluar,
   };
 }
+
+export interface AnnualMonthBreakdown {
+  monthIndex: number;
+  monthName: string;
+  count: number;
+  totalMasuk: number;
+  totalKeluar: number;
+  transactions: TransaksiRecord[];
+}
+
+export interface AnnualTagRekapGroup {
+  tagKey: string;
+  tagLabel: string;
+  isUntagged: boolean;
+  isAutoIncome: boolean;
+  count: number;
+  activeMonthCount: number;
+  totalMasuk: number;
+  totalKeluar: number;
+  totalActivity: number;
+  annualRabAnggaran: number | null;
+  monthlyBreakdown: AnnualMonthBreakdown[];
+}
+
+export interface AnnualMonthTotal {
+  monthIndex: number;
+  monthName: string;
+  count: number;
+  totalMasuk: number;
+  totalKeluar: number;
+}
+
+export interface AnnualRekapResult {
+  year: number;
+  groups: AnnualTagRekapGroup[];
+  monthlyTotals: AnnualMonthTotal[];
+  totalTransactions: number;
+  activeMonthCount: number;
+  grandTotalMasuk: number;
+  grandTotalKeluar: number;
+  grandTotalActivity: number;
+}
+
+function parseYearAndMonthFromISO(rawDate: string | undefined): { year: number; monthIdx: number } | null {
+  const match = String(rawDate || '').trim().match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/);
+  if (!match) return null;
+  const year = parseInt(match[1], 10);
+  const monthNum = parseInt(match[2], 10);
+  if (!Number.isFinite(year) || year < 1900 || year > 2200) return null;
+  const monthIdx = monthNum >= 1 && monthNum <= 12 ? monthNum - 1 : 0;
+  return { year, monthIdx };
+}
+
+/**
+ * Resolves the reporting year and 0-based month index for a transaction,
+ * preferring its linked LAB period when valid, falling back to trx.tanggal.
+ */
+export function resolveTransactionYearAndMonth(
+  trx: TransaksiRecord,
+  labMap: Map<string, LABRecord>
+): { year: number; monthIdx: number; monthName: string } | null {
+  const linkedLab = trx.idLAB ? labMap.get(trx.idLAB) : undefined;
+  if (linkedLab) {
+    const labYear = Number(linkedLab.tahun);
+    const labMonthIdx = getMonthOrderIndex(linkedLab.bulan);
+    if (Number.isFinite(labYear) && labYear >= 1900 && labYear <= 2200 && labMonthIdx >= 0) {
+      return {
+        year: Math.trunc(labYear),
+        monthIdx: labMonthIdx,
+        monthName: BULAN_NAMES[labMonthIdx],
+      };
+    }
+  }
+
+  const parsed = parseYearAndMonthFromISO(trx.tanggal);
+  if (parsed) {
+    return {
+      year: parsed.year,
+      monthIdx: parsed.monthIdx,
+      monthName: BULAN_NAMES[parsed.monthIdx],
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Extracts distinct reporting years across LABs, RABs, and transactions, sorted newest-first.
+ */
+export function getAvailableRekapYears(
+  labList: LABRecord[],
+  transactions: TransaksiRecord[],
+  rabList: RABRecord[] = []
+): number[] {
+  const yearSet = new Set<number>();
+
+  for (const lab of labList || []) {
+    const y = Number(lab?.tahun);
+    if (Number.isFinite(y) && y >= 1900 && y <= 2200) {
+      yearSet.add(Math.trunc(y));
+    }
+  }
+  for (const rab of rabList || []) {
+    const y = Number(rab?.tahun);
+    if (Number.isFinite(y) && y >= 1900 && y <= 2200) {
+      yearSet.add(Math.trunc(y));
+    }
+  }
+  for (const trx of transactions || []) {
+    const parsed = parseYearAndMonthFromISO(trx?.tanggal);
+    if (parsed) {
+      yearSet.add(parsed.year);
+    }
+  }
+
+  return Array.from(yearSet).sort((a, b) => b - a);
+}
+
+/**
+ * Aggregates all transactions for a given year across every month (Jan–Dec),
+ * summing each tag/golongan's monthly totals into 1-year totals.
+ */
+export function groupTransactionsByYear(
+  transactions: TransaksiRecord[],
+  options: {
+    year: number;
+    labList?: LABRecord[];
+    rabList?: RABRecord[];
+    typeFilter?: 'all' | 'masuk' | 'keluar';
+    searchQuery?: string;
+  }
+): AnnualRekapResult {
+  const targetYear = Math.trunc(options.year);
+  const typeFilter = options.typeFilter || 'all';
+  const search = String(options.searchQuery || '').trim().toLowerCase();
+
+  const labMap = new Map<string, LABRecord>();
+  for (const lab of options.labList || []) {
+    if (lab?.id) labMap.set(lab.id, lab);
+  }
+
+  // Sum RAB item budgets across all RABs matching targetYear
+  const annualRabItemMap = new Map<string, { label: string; jumlah: number }>();
+  for (const rab of options.rabList || []) {
+    if (Math.trunc(Number(rab?.tahun) || 0) !== targetYear) continue;
+    if (!Array.isArray(rab.items)) continue;
+    for (const item of rab.items) {
+      const label = String(item?.rincian || '').trim();
+      if (!label) continue;
+      const key = label.toLowerCase();
+      const amount = Math.round(Number(item?.jumlah) || 0);
+      const prev = annualRabItemMap.get(key);
+      if (prev) {
+        prev.jumlah += amount;
+      } else {
+        annualRabItemMap.set(key, { label, jumlah: amount });
+      }
+    }
+  }
+
+  type GroupAccumulator = {
+    tagKey: string;
+    tagLabel: string;
+    isUntagged: boolean;
+    isAutoIncome: boolean;
+    count: number;
+    totalMasuk: number;
+    totalKeluar: number;
+    totalActivity: number;
+    annualRabAnggaran: number | null;
+    monthMap: Map<number, AnnualMonthBreakdown>;
+  };
+
+  const groupMap = new Map<string, GroupAccumulator>();
+  const globalMonthMap = new Map<number, AnnualMonthTotal>();
+  let grandTotalMasuk = 0;
+  let grandTotalKeluar = 0;
+  let totalTransactions = 0;
+
+  for (const trx of transactions || []) {
+    const period = resolveTransactionYearAndMonth(trx, labMap);
+    if (!period || period.year !== targetYear) continue;
+
+    const masuk = Math.round(Number(trx.masuk) || 0);
+    const keluar = Math.round(Number(trx.keluar) || 0);
+
+    if (typeFilter === 'masuk' && masuk <= 0) continue;
+    if (typeFilter === 'keluar' && keluar <= 0) continue;
+
+    if (search) {
+      const effectiveTag = getEffectiveRekapTagLabel(trx).toLowerCase();
+      const ket = String(trx.keterangan || '').toLowerCase();
+      const monthNameLower = period.monthName.toLowerCase();
+      if (
+        !effectiveTag.includes(search) &&
+        !ket.includes(search) &&
+        !monthNameLower.includes(search)
+      ) {
+        continue;
+      }
+    }
+
+    const isAutoIncome = masuk > 0 && keluar <= 0;
+    const rawTag = String(trx.tag || '').trim();
+    const isUntagged = !isAutoIncome && rawTag.length === 0;
+    const normalizedKey = isAutoIncome
+      ? '__anggaran__'
+      : isUntagged
+      ? '__untagged__'
+      : rawTag.toLowerCase();
+    const matchedRab =
+      !isAutoIncome && !isUntagged ? annualRabItemMap.get(normalizedKey) : undefined;
+    const displayLabel = isAutoIncome
+      ? AUTO_INCOME_TAG_LABEL
+      : isUntagged
+      ? NO_TAG_LABEL
+      : matchedRab?.label || rawTag;
+
+    totalTransactions += 1;
+    grandTotalMasuk += masuk;
+    grandTotalKeluar += keluar;
+
+    const existingGlobalMonth = globalMonthMap.get(period.monthIdx);
+    if (existingGlobalMonth) {
+      existingGlobalMonth.count += 1;
+      existingGlobalMonth.totalMasuk += masuk;
+      existingGlobalMonth.totalKeluar += keluar;
+    } else {
+      globalMonthMap.set(period.monthIdx, {
+        monthIndex: period.monthIdx,
+        monthName: period.monthName,
+        count: 1,
+        totalMasuk: masuk,
+        totalKeluar: keluar,
+      });
+    }
+
+    let groupAcc = groupMap.get(normalizedKey);
+    if (!groupAcc) {
+      groupAcc = {
+        tagKey: normalizedKey,
+        tagLabel: displayLabel,
+        isUntagged,
+        isAutoIncome,
+        count: 0,
+        totalMasuk: 0,
+        totalKeluar: 0,
+        totalActivity: 0,
+        annualRabAnggaran: matchedRab ? matchedRab.jumlah : null,
+        monthMap: new Map<number, AnnualMonthBreakdown>(),
+      };
+      groupMap.set(normalizedKey, groupAcc);
+    }
+
+    groupAcc.count += 1;
+    groupAcc.totalMasuk += masuk;
+    groupAcc.totalKeluar += keluar;
+    groupAcc.totalActivity += masuk + keluar;
+
+    const existingMonth = groupAcc.monthMap.get(period.monthIdx);
+    if (existingMonth) {
+      existingMonth.count += 1;
+      existingMonth.totalMasuk += masuk;
+      existingMonth.totalKeluar += keluar;
+      existingMonth.transactions.push(trx);
+    } else {
+      groupAcc.monthMap.set(period.monthIdx, {
+        monthIndex: period.monthIdx,
+        monthName: period.monthName,
+        count: 1,
+        totalMasuk: masuk,
+        totalKeluar: keluar,
+        transactions: [trx],
+      });
+    }
+  }
+
+  const groups: AnnualTagRekapGroup[] = Array.from(groupMap.values()).map((acc) => {
+    const monthlyBreakdown = Array.from(acc.monthMap.values())
+      .sort((a, b) => a.monthIndex - b.monthIndex)
+      .map((m) => ({
+        ...m,
+        transactions: [...m.transactions].sort((a, b) => {
+          const dateCmp = String(b.tanggal || '').localeCompare(String(a.tanggal || ''));
+          if (dateCmp !== 0) return dateCmp;
+          return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+        }),
+      }));
+
+    return {
+      tagKey: acc.tagKey,
+      tagLabel: acc.tagLabel,
+      isUntagged: acc.isUntagged,
+      isAutoIncome: acc.isAutoIncome,
+      count: acc.count,
+      activeMonthCount: monthlyBreakdown.length,
+      totalMasuk: acc.totalMasuk,
+      totalKeluar: acc.totalKeluar,
+      totalActivity: acc.totalActivity,
+      annualRabAnggaran: acc.annualRabAnggaran,
+      monthlyBreakdown,
+    };
+  });
+
+  groups.sort((a, b) => {
+    if (a.isUntagged !== b.isUntagged) return a.isUntagged ? 1 : -1;
+    if (typeFilter === 'masuk') {
+      if (b.totalMasuk !== a.totalMasuk) return b.totalMasuk - a.totalMasuk;
+    } else if (typeFilter === 'keluar') {
+      if (b.totalKeluar !== a.totalKeluar) return b.totalKeluar - a.totalKeluar;
+    } else {
+      if (b.totalActivity !== a.totalActivity) return b.totalActivity - a.totalActivity;
+    }
+    return a.tagLabel.localeCompare(b.tagLabel, 'id-ID');
+  });
+
+  const monthlyTotals = Array.from(globalMonthMap.values()).sort(
+    (a, b) => a.monthIndex - b.monthIndex
+  );
+
+  return {
+    year: targetYear,
+    groups,
+    monthlyTotals,
+    totalTransactions,
+    activeMonthCount: monthlyTotals.length,
+    grandTotalMasuk,
+    grandTotalKeluar,
+    grandTotalActivity: grandTotalMasuk + grandTotalKeluar,
+  };
+}
