@@ -1,16 +1,18 @@
 import React from 'react';
-import { Coins, CalendarDays, FileSpreadsheet, History } from 'lucide-react';
+import { Coins, FileText, PieChart, History } from 'lucide-react';
+
+export type MainTabId = 'transaksi' | 'surat' | 'rekap' | 'riwayat';
 
 interface BottomNavProps {
-  activeTab: 'transaksi' | 'lab' | 'rab' | 'riwayat';
-  onChangeTab: (tab: 'transaksi' | 'lab' | 'rab' | 'riwayat') => void;
+  activeTab: MainTabId;
+  onChangeTab: (tab: MainTabId) => void;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onChangeTab }) => {
   const tabs = [
     { id: 'transaksi' as const, label: 'Transaksi', icon: Coins },
-    { id: 'lab' as const, label: 'LAB', icon: CalendarDays },
-    { id: 'rab' as const, label: 'RAB', icon: FileSpreadsheet },
+    { id: 'surat' as const, label: 'Surat', icon: FileText },
+    { id: 'rekap' as const, label: 'Rekap', icon: PieChart },
     { id: 'riwayat' as const, label: 'Riwayat', icon: History },
   ];
 

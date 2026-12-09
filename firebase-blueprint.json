@@ -48,6 +48,7 @@
         "keterangan": { "type": "string", "maxLength": 500 },
         "masuk": { "type": "number" },
         "keluar": { "type": "number" },
+        "tag": { "type": "string", "maxLength": 150 },
         "createdAt": { "type": "string", "maxLength": 100 }
       },
       "required": ["idLAB", "tanggal", "keterangan"]

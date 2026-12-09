@@ -1,11 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import { LABRecord, TransaksiRecord } from '../types';
-import { formatRupiah, formatTanggalIndonesia } from '../utils/formatters';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { LABRecord, RABRecord, TransaksiRecord } from '../types';
+import { formatRupiah, formatTanggalIndonesia, getLocalTodayISO } from '../utils/formatters';
+import {
+  sortRecordsByPeriodDesc,
+  getNewestLAB,
+  getTagOptionsFromNewestRAB,
+} from '../utils/rekapTag';
 import { generateLABPDFBlob, downloadPDFFile, validateLABPeriodForExport } from '../services/pdfGenerator';
-import { FileText, ExternalLink, Trash2, ArrowDownLeft, ArrowUpRight, Edit3 } from 'lucide-react';
+import { FileText, ExternalLink, Trash2, ArrowDownLeft, ArrowUpRight, Edit3, Tag } from 'lucide-react';
 
 interface TabTransaksiProps {
   labList: LABRecord[];
+  rabList: RABRecord[];
   transaksiList: TransaksiRecord[];
   onSubmitTransaksi: (data: {
     idLAB: string;
@@ -13,6 +19,7 @@ interface TabTransaksiProps {
     keterangan: string;
     masuk: number;
     keluar: number;
+    tag?: string;
   }) => Promise<{ idLAB: string; updatedLAB?: LABRecord }>;
   onNotify: (msg: string, type?: 'success' | 'error') => void;
   onRequestDelete: (trx: TransaksiRecord) => void;
@@ -21,15 +28,26 @@ interface TabTransaksiProps {
 
 export const TabTransaksi: React.FC<TabTransaksiProps> = ({
   labList,
+  rabList,
   transaksiList,
   onSubmitTransaksi,
   onNotify,
   onRequestDelete,
   onEditTransaksi,
 }) => {
+  const sortedLabs = useMemo(() => sortRecordsByPeriodDesc(labList), [labList]);
+  const newestLab = useMemo(() => getNewestLAB(labList), [labList]);
+  const { sourceRab, options: tagOptions } = useMemo(
+    () => getTagOptionsFromNewestRAB(rabList),
+    [rabList]
+  );
+
+  const hasUserSelectedLabRef = useRef<boolean>(false);
+
   const [selectedLabId, setSelectedLabId] = useState<string>('');
-  const [tanggal, setTanggal] = useState<string>('');
+  const [tanggal, setTanggal] = useState<string>(() => getLocalTodayISO());
   const [keterangan, setKeterangan] = useState<string>('');
+  const [tag, setTag] = useState<string>('');
   const [trxType, setTrxType] = useState<'masuk' | 'keluar'>('masuk');
   const [nominal, setNominal] = useState<string>('');
   const [autoGenPDF, setAutoGenPDF] = useState<boolean>(true);
@@ -42,13 +60,18 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
   }>({ show: false, msg: '', idLAB: '' });
 
   useEffect(() => {
-    const today = new Date().toISOString().split('T')[0];
-    setTanggal(today);
-
-    if (labList.length > 0 && !selectedLabId) {
-      setSelectedLabId(labList[0].id);
+    if (sortedLabs.length === 0) {
+      setSelectedLabId('');
+      return;
     }
-  }, [labList, selectedLabId]);
+
+    const exists = sortedLabs.some((l) => l.id === selectedLabId);
+    if (!hasUserSelectedLabRef.current || !exists) {
+      if (newestLab && selectedLabId !== newestLab.id) {
+        setSelectedLabId(newestLab.id);
+      }
+    }
+  }, [sortedLabs, newestLab, selectedLabId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,6 +87,7 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
 
     const valMasuk = trxType === 'masuk' ? valNominal : 0;
     const valKeluar = trxType === 'keluar' ? valNominal : 0;
+    const cleanTag = trxType === 'keluar' ? tag.trim() : '';
 
     setIsSubmitting(true);
     setResultCard({ show: false, msg: '', idLAB: '' });
@@ -75,11 +99,13 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
         keterangan: keterangan.trim(),
         masuk: valMasuk,
         keluar: valKeluar,
+        tag: cleanTag || undefined,
       });
 
       const msg = `Transaksi ${trxType === 'masuk' ? 'Masuk' : 'Keluar'} berhasil disimpan!`;
       setKeterangan('');
       setNominal('');
+      setTag('');
 
       if (autoGenPDF) {
         const targetLab = res.updatedLAB || labList.find((l) => l.id === res.idLAB);
@@ -93,6 +119,7 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
             keterangan: keterangan.trim(),
             masuk: valMasuk,
             keluar: valKeluar,
+            ...(cleanTag ? { tag: cleanTag } : {}),
           };
           const existingMatching = transaksiList.filter((t) => t.idLAB === res.idLAB);
           const allMatching = [submittedTrx, ...existingMatching];
@@ -147,23 +174,26 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
       <form onSubmit={handleSubmit} className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
         {/* Pilih Bulan LAB */}
         <div className="space-y-1">
-          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <label htmlFor="idLAB" className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <span>Pilih Bulan LAB</span>
             <span className="text-rose-500">*</span>
           </label>
           <select
             id="idLAB"
             value={selectedLabId}
-            onChange={(e) => setSelectedLabId(e.target.value)}
+            onChange={(e) => {
+              hasUserSelectedLabRef.current = true;
+              setSelectedLabId(e.target.value);
+            }}
             required
             className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm sm:text-base bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
           >
-            {labList.length === 0 ? (
-              <option value="">⚠️ Belum ada LAB — buat dulu di tab &quot;LAB&quot;</option>
+            {sortedLabs.length === 0 ? (
+              <option value="">⚠️ Belum ada LAB — buat dulu di tab &quot;Surat&quot;</option>
             ) : (
               <>
                 <option value="">-- Pilih Bulan LAB --</option>
-                {labList.map((l) => (
+                {sortedLabs.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.bulan} {l.tahun} ({l.nomor})
                   </option>
@@ -175,7 +205,7 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
 
         {/* Tanggal Transaksi */}
         <div className="space-y-1">
-          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <label htmlFor="tanggal" className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <span>Tanggal Transaksi</span>
             <span className="text-rose-500">*</span>
           </label>
@@ -191,7 +221,7 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
 
         {/* Keterangan */}
         <div className="space-y-1">
-          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <label htmlFor="keterangan" className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <span>Keterangan Transaksi</span>
             <span className="text-rose-500">*</span>
           </label>
@@ -214,7 +244,10 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
           <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
             <button
               type="button"
-              onClick={() => setTrxType('masuk')}
+              onClick={() => {
+                setTrxType('masuk');
+                setTag('');
+              }}
               className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-all ${
                 trxType === 'masuk'
                   ? 'bg-emerald-600 text-white shadow-xs'
@@ -255,6 +288,34 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
           </div>
         </div>
 
+        {/* Tag / Golongan Transaksi (Hanya untuk Kas Keluar, dari RAB Terbaru) */}
+        {trxType === 'keluar' && (
+          <div className="space-y-1">
+            <label htmlFor="trx-tag" className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <Tag className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Tag / Golongan (Opsional)</span>
+            </label>
+            <select
+              id="trx-tag"
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm sm:text-base bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+            >
+              <option value="">-- Tanpa Golongan --</option>
+              {tagOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-slate-500">
+              {sourceRab && tagOptions.length > 0
+                ? `Diambil dari rincian RAB ${sourceRab.bulan} ${sourceRab.tahun} (${tagOptions.length} golongan). Tidak dicetak di surat PDF.`
+                : 'Belum ada item RAB — buat RAB di tab "Surat" agar daftar golongan muncul otomatis. Tidak dicetak di surat PDF.'}
+            </p>
+          </div>
+        )}
+
         {/* Auto Generate PDF Toggle */}
         <label className="flex items-center gap-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-900 cursor-pointer select-none">
           <input
@@ -270,7 +331,7 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
         {/* Submit Button */}
         <button
           type="submit"
-          disabled={isSubmitting || labList.length === 0}
+          disabled={isSubmitting || sortedLabs.length === 0}
           className="w-full min-h-[48px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-xl shadow-xs transition-colors disabled:opacity-50 flex items-center justify-center gap-2 text-sm sm:text-base cursor-pointer"
         >
           <span>{isSubmitting ? '⏳ Menyimpan...' : '💾 Simpan Transaksi'}</span>
@@ -318,9 +379,9 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
               Transaksi Bulan Ini ({filteredTrx.length})
             </h3>
-            {labList.find((l) => l.id === selectedLabId) && (
+            {sortedLabs.find((l) => l.id === selectedLabId) && (
               <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-200">
-                Saldo: {formatRupiah(labList.find((l) => l.id === selectedLabId)?.saldoAkhir)}
+                Saldo: {formatRupiah(sortedLabs.find((l) => l.id === selectedLabId)?.saldoAkhir)}
               </span>
             )}
           </div>
@@ -335,8 +396,16 @@ export const TabTransaksi: React.FC<TabTransaksiProps> = ({
                 <div key={t.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="space-y-0.5 min-w-0 pr-1">
                     <div className="font-semibold text-slate-800 truncate">{t.keterangan}</div>
-                    <div className="text-[11px] text-slate-400">
-                      {formatTanggalIndonesia(t.tanggal)}
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-400">
+                      <span>{formatTanggalIndonesia(t.tanggal)}</span>
+                      {t.tag && t.tag.trim() && (
+                        <>
+                          <span aria-hidden="true">&middot;</span>
+                          <span className="font-semibold text-teal-700">
+                            Golongan: {t.tag.trim()}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0">

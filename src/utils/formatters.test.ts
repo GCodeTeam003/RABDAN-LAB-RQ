@@ -11,6 +11,8 @@ import {
   formatTanggalSurat,
   validateRABItems,
   computeUpdatedRABRecord,
+  getLocalTodayISO,
+  normalizeISODateInput,
 } from './formatters';
 
 test('getRomanMonth converts month names and indices correctly', () => {
@@ -184,5 +186,14 @@ test('calculateLABBalance and computeLABRecord support negative saldoAwal accura
   );
   assert.equal(computed.saldoAwal, -961000);
   assert.equal(computed.saldoAkhir, -461000);
+});
+
+test('getLocalTodayISO and normalizeISODateInput preserve local dates reliably', () => {
+  const lateNightLocal = new Date(2026, 11, 8, 23, 45, 0);
+  assert.equal(getLocalTodayISO(lateNightLocal), '2026-12-08');
+  assert.equal(normalizeISODateInput('2026-11-2'), '2026-11-02');
+  assert.equal(normalizeISODateInput('2026/02/28'), '2026-02-28');
+  assert.equal(normalizeISODateInput('2026-12-05T10:00:00Z'), '2026-12-05');
+  assert.equal(normalizeISODateInput(''), '');
 });
 

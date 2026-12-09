@@ -44,6 +44,7 @@ import {
   buildMergedRekapRows,
   groupAndDecorateRiwayatTransactions,
 } from '../utils/rekapMerge';
+import { sortRecordsByPeriodDesc } from '../utils/rekapTag';
 
 interface TabRiwayatProps {
   labList: LABRecord[];
@@ -112,10 +113,13 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
-  // Dynamically computed LABs where totals match transactions 100%
+  // Dynamically computed LABs sorted newest-first where totals match transactions 100%
   const computedLabs = useMemo(() => {
-    return labList.map((l) => computeLABRecord(l, transaksiList));
+    const sorted = sortRecordsByPeriodDesc(labList);
+    return sorted.map((l) => computeLABRecord(l, transaksiList));
   }, [labList, transaksiList]);
+
+  const sortedRabs = useMemo(() => sortRecordsByPeriodDesc(rabList), [rabList]);
 
   // Filtered transactions for the 'transaksi' view
   const filteredTransactions = useMemo(() => {
@@ -124,8 +128,9 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchesKet = (t.keterangan || '').toLowerCase().includes(q);
+        const matchesTag = (t.tag || '').toLowerCase().includes(q);
         const matchesDate = (t.tanggal || '').includes(q);
-        if (!matchesKet && !matchesDate) return false;
+        if (!matchesKet && !matchesTag && !matchesDate) return false;
       }
       // 2. Filter LAB
       if (filterLabId !== 'all' && t.idLAB !== filterLabId) {
@@ -347,7 +352,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Cari transaksi (keterangan atau tanggal)..."
+                placeholder="Cari transaksi (keterangan, golongan, atau tanggal)..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 bg-slate-50 focus:bg-white"
@@ -363,7 +368,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                   className="w-full p-1.5 bg-white border border-slate-300 rounded-lg text-slate-700 font-medium focus:outline-none focus:border-emerald-500 cursor-pointer"
                 >
                   <option value="all">Semua Bulan LAB</option>
-                  {labList.map((l) => (
+                  {computedLabs.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.bulan} {l.tahun}
                     </option>
@@ -514,6 +519,14 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
                               </span>
                             </>
                           )}
+                          {trx.tag && trx.tag.trim() && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-semibold text-teal-700">
+                                Golongan: {trx.tag.trim()}
+                              </span>
+                            </>
+                          )}
                           {mergeInfo && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -576,7 +589,7 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
             <div className="bg-white p-8 rounded-2xl text-center text-slate-400 text-xs sm:text-sm border border-slate-200">
               📭 Belum ada data LAB.
               <br />
-              Buat dokumen LAB baru di tab <strong>&quot;LAB&quot;</strong>.
+              Buat dokumen LAB baru di tab <strong>&quot;Surat&quot;</strong>.
             </div>
           ) : (
             computedLabs.map((l) => {
@@ -825,14 +838,14 @@ export const TabRiwayat: React.FC<TabRiwayatProps> = ({
       {/* SEGMENT 3: RAB (Rencana Anggaran Biaya) */}
       {activeSegment === 'rab' && (
         <div id="riwayat-rab-list" className="space-y-3">
-          {rabList.length === 0 ? (
+          {sortedRabs.length === 0 ? (
             <div className="bg-white p-8 rounded-2xl text-center text-slate-400 text-xs sm:text-sm border border-slate-200">
               📭 Belum ada data RAB.
               <br />
-              Buat dokumen RAB baru di tab <strong>&quot;RAB&quot;</strong>.
+              Buat dokumen RAB baru di tab <strong>&quot;Surat&quot;</strong>.
             </div>
           ) : (
-            rabList.map((r) => {
+            sortedRabs.map((r) => {
               const isExpanded = expandedId === r.id;
               return (
                 <div

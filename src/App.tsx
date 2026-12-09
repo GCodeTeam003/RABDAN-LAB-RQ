@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { User } from 'firebase/auth';
 import { Navbar } from './components/Navbar';
-import { BottomNav } from './components/BottomNav';
+import { BottomNav, MainTabId } from './components/BottomNav';
 import { TabTransaksi } from './components/TabTransaksi';
-import { TabLAB } from './components/TabLAB';
-import { TabRAB } from './components/TabRAB';
+import { TabSurat } from './components/TabSurat';
+import { TabRekap } from './components/TabRekap';
 import { TabRiwayat } from './components/TabRiwayat';
 import { SheetConfigModal } from './components/SheetConfigModal';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -36,7 +36,7 @@ import { subscribeToFirestoreData } from './services/firestoreService';
 import { testFirestoreConnection } from './lib/firebase';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'transaksi' | 'lab' | 'rab' | 'riwayat'>('transaksi');
+  const [activeTab, setActiveTab] = useState<MainTabId>('transaksi');
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [sheetTitle, setSheetTitle] = useState<string>('Database Keuangan RQ Ulul Azmi (RAB & LAB)');
   const [webAppUrl, setWebAppUrl] = useState<string>('');
@@ -164,13 +164,15 @@ export default function App() {
       }
     });
 
-    const interval = setInterval(() => {
+    const handleOnline = () => {
+      testFirestoreConnection();
       loadSharedData(true);
-    }, 10000);
+    };
+    window.addEventListener('online', handleOnline);
 
     return () => {
       unsubscribeFirestore();
-      clearInterval(interval);
+      window.removeEventListener('online', handleOnline);
     };
   }, [loadSharedData]);
 
@@ -220,7 +222,9 @@ export default function App() {
     keterangan: string;
     masuk: number;
     keluar: number;
+    tag?: string;
   }) => {
+    const cleanTag = String(data.tag || '').trim();
     const newTrx: TransaksiRecord = {
       id: 'trx-' + Date.now(),
       idLAB: data.idLAB,
@@ -228,6 +232,7 @@ export default function App() {
       keterangan: data.keterangan,
       masuk: data.masuk,
       keluar: data.keluar,
+      ...(cleanTag ? { tag: cleanTag } : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -534,12 +539,6 @@ export default function App() {
           webAppUrl={webAppUrl}
         />
 
-        {/* Real-time Financial Summary Banner (Saldo Awal, Total Masuk, Total Keluar, Saldo Akhir, Jumlah Transaksi) */}
-        <FinancialSummaryBanner
-          labList={labList}
-          transaksiList={transaksiList}
-        />
-
         {/* Desktop / Tablet Tab Switcher (On mobile, uses the bottom nav bar) */}
         <nav aria-label="Menu Utama" className="hidden sm:flex bg-white p-1.5 rounded-2xl shadow-xs border border-slate-200 mb-5 gap-1">
           <button
@@ -555,25 +554,25 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('lab')}
+            onClick={() => setActiveTab('surat')}
             className={`flex-1 py-2.5 px-2 text-xs sm:text-sm font-bold rounded-xl transition-all cursor-pointer ${
-              activeTab === 'lab'
+              activeTab === 'surat'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            📅 LAB
+            📄 Surat
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('rab')}
+            onClick={() => setActiveTab('rekap')}
             className={`flex-1 py-2.5 px-2 text-xs sm:text-sm font-bold rounded-xl transition-all cursor-pointer ${
-              activeTab === 'rab'
+              activeTab === 'rekap'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            📝 RAB
+            📊 Rekap
           </button>
           <button
             type="button"
@@ -593,6 +592,7 @@ export default function App() {
           {activeTab === 'transaksi' && (
             <TabTransaksi
               labList={labList}
+              rabList={rabList}
               transaksiList={transaksiList}
               onSubmitTransaksi={handleSubmitTransaksi}
               onRequestDelete={handleRequestDeleteTransaksi}
@@ -601,44 +601,54 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'lab' && (
-            <TabLAB
+          {activeTab === 'surat' && (
+            <TabSurat
               labList={labList}
+              rabList={rabList}
               onSubmitLAB={handleSubmitLAB}
+              onSubmitRAB={handleSubmitRAB}
               onNotify={showToast}
               onSwitchToTransaksi={() => setActiveTab('transaksi')}
               onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
+              onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
+              onEditRAB={(rab) => setEditingRAB(rab)}
             />
           )}
 
-          {activeTab === 'rab' && (
-            <TabRAB
+          {activeTab === 'rekap' && (
+            <TabRekap
+              labList={labList}
               rabList={rabList}
-              onSubmitRAB={handleSubmitRAB}
-              onNotify={showToast}
-              onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
-              onEditRAB={(rab) => setEditingRAB(rab)}
+              transaksiList={transaksiList}
+              onEditTransaksi={handleEditTransaksi}
             />
           )}
 
           {activeTab === 'riwayat' && (
-            <TabRiwayat
-              labList={labList}
-              rabList={rabList}
-              transaksiList={transaksiList}
-              onRefresh={() => loadSharedData(false)}
-              isRefreshing={isRefreshing}
-              onNotify={showToast}
-              onRequestDeleteLAB={handleRequestDeleteLAB}
-              onRequestDeleteRAB={handleRequestDeleteRAB}
-              onEditTransaksi={handleEditTransaksi}
-              onRequestDeleteTransaksi={handleRequestDeleteTransaksi}
-              onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
-              onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
-              onEditRAB={(rab) => setEditingRAB(rab)}
-              onEditSaldoAwalLAB={(lab) => setEditingSaldoAwalLab(lab)}
-              onUpdateLABRekapMerge={handleSaveLABRekapMerge}
-            />
+            <>
+              {/* Real-time Financial Summary Banner (Displayed exclusively in Riwayat tab) */}
+              <FinancialSummaryBanner
+                labList={labList}
+                transaksiList={transaksiList}
+              />
+              <TabRiwayat
+                labList={labList}
+                rabList={rabList}
+                transaksiList={transaksiList}
+                onRefresh={() => loadSharedData(false)}
+                isRefreshing={isRefreshing}
+                onNotify={showToast}
+                onRequestDeleteLAB={handleRequestDeleteLAB}
+                onRequestDeleteRAB={handleRequestDeleteRAB}
+                onEditTransaksi={handleEditTransaksi}
+                onRequestDeleteTransaksi={handleRequestDeleteTransaksi}
+                onEditTanggalLAB={(lab) => setEditingTanggalSurat({ type: 'LAB', item: lab })}
+                onEditTanggalRAB={(rab) => setEditingTanggalSurat({ type: 'RAB', item: rab })}
+                onEditRAB={(rab) => setEditingRAB(rab)}
+                onEditSaldoAwalLAB={(lab) => setEditingSaldoAwalLab(lab)}
+                onUpdateLABRekapMerge={handleSaveLABRekapMerge}
+              />
+            </>
           )}
         </main>
       </div>
@@ -702,6 +712,7 @@ export default function App() {
         }}
         trx={editingTrx}
         labList={labList}
+        rabList={rabList}
         onSave={handleSaveEditTransaksi}
         onNotify={showToast}
       />

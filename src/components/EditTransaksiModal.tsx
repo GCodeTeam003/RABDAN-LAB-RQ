@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { TransaksiRecord, LABRecord } from '../types';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { TransaksiRecord, LABRecord, RABRecord } from '../types';
 import { X, Check, ArrowDownLeft, ArrowUpRight, Edit3, Calendar, FileText, Tag, DollarSign } from 'lucide-react';
-import { formatRupiah } from '../utils/formatters';
+import { formatRupiah, normalizeISODateInput } from '../utils/formatters';
+import { sortRecordsByPeriodDesc, getTagOptionsFromNewestRAB } from '../utils/rekapTag';
 
 interface EditTransaksiModalProps {
   isOpen: boolean;
   onClose: () => void;
   trx: TransaksiRecord | null;
   labList: LABRecord[];
+  rabList: RABRecord[];
   onSave: (updatedTrx: TransaksiRecord) => Promise<void>;
   onNotify: (msg: string, type?: 'success' | 'error') => void;
 }
@@ -17,28 +19,51 @@ export const EditTransaksiModal: React.FC<EditTransaksiModalProps> = ({
   onClose,
   trx,
   labList,
+  rabList,
   onSave,
   onNotify,
 }) => {
   const [idLAB, setIdLAB] = useState<string>('');
   const [tanggal, setTanggal] = useState<string>('');
   const [keterangan, setKeterangan] = useState<string>('');
+  const [tag, setTag] = useState<string>('');
   const [trxType, setTrxType] = useState<'masuk' | 'keluar'>('masuk');
   const [nominal, setNominal] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
+  const sortedLabs = useMemo(() => sortRecordsByPeriodDesc(labList), [labList]);
+  const { sourceRab, options: rabTagOptions } = useMemo(
+    () => getTagOptionsFromNewestRAB(rabList),
+    [rabList]
+  );
+
+  const initializedKeyRef = useRef<string>('');
+
   useEffect(() => {
-    if (trx) {
-      setIdLAB(trx.idLAB);
-      setTanggal(trx.tanggal);
-      setKeterangan(trx.keterangan);
-      const isMasuk = Number(trx.masuk) > 0;
-      setTrxType(isMasuk ? 'masuk' : 'keluar');
-      setNominal(String(isMasuk ? trx.masuk : trx.keluar));
+    if (!isOpen || !trx) {
+      initializedKeyRef.current = '';
+      return;
     }
+
+    const sessionKey = `${trx.id}:${isOpen}`;
+    if (initializedKeyRef.current === sessionKey) {
+      return;
+    }
+    initializedKeyRef.current = sessionKey;
+
+    setIdLAB(trx.idLAB);
+    setTanggal(normalizeISODateInput(trx.tanggal));
+    setKeterangan(trx.keterangan);
+    setTag((trx.tag || '').trim());
+    const isMasuk = Number(trx.masuk) > 0;
+    setTrxType(isMasuk ? 'masuk' : 'keluar');
+    setNominal(String(isMasuk ? trx.masuk : trx.keluar));
   }, [trx, isOpen]);
 
   if (!isOpen || !trx) return null;
+
+  const existingTagMissingFromRab =
+    Boolean(tag) && !rabTagOptions.some((opt) => opt.toLowerCase() === tag.toLowerCase());
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,6 +81,7 @@ export const EditTransaksiModal: React.FC<EditTransaksiModalProps> = ({
       return;
     }
 
+    const cleanTag = trxType === 'keluar' ? tag.trim() : '';
     setIsSaving(true);
     try {
       const updatedRecord: TransaksiRecord = {
@@ -63,6 +89,7 @@ export const EditTransaksiModal: React.FC<EditTransaksiModalProps> = ({
         idLAB,
         tanggal,
         keterangan: keterangan.trim(),
+        tag: cleanTag,
         masuk: trxType === 'masuk' ? valNominal : 0,
         keluar: trxType === 'keluar' ? valNominal : 0,
       };
@@ -115,7 +142,7 @@ export const EditTransaksiModal: React.FC<EditTransaksiModalProps> = ({
               required
             >
               <option value="">-- Pilih Bulan LAB --</option>
-              {labList.map((lab) => (
+              {sortedLabs.map((lab) => (
                 <option key={lab.id} value={lab.id}>
                   {lab.bulan} {lab.tahun} — ({lab.nomor})
                 </option>
@@ -135,14 +162,13 @@ export const EditTransaksiModal: React.FC<EditTransaksiModalProps> = ({
               onChange={(e) => setTanggal(e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500"
               required
-            >
-            </input>
+            />
           </div>
 
           {/* Jenis Transaksi (Masuk / Keluar) */}
           <div className="space-y-1">
             <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5 text-slate-500" />
+              <ArrowDownLeft className="w-3.5 h-3.5 text-slate-500" />
               Jenis Arus Kas
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -194,6 +220,37 @@ export const EditTransaksiModal: React.FC<EditTransaksiModalProps> = ({
               </p>
             )}
           </div>
+
+          {/* Tag / Golongan Transaksi (Hanya untuk Pengeluaran) */}
+          {trxType === 'keluar' && (
+            <div className="space-y-1">
+              <label htmlFor="edit-trx-tag" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-emerald-600" />
+                Tag / Golongan (Opsional)
+              </label>
+              <select
+                id="edit-trx-tag"
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500 cursor-pointer"
+              >
+                <option value="">-- Tanpa Golongan --</option>
+                {existingTagMissingFromRab && (
+                  <option value={tag}>{tag} (Tersimpan sebelumnya)</option>
+                )}
+                {rabTagOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-slate-400">
+                {sourceRab && rabTagOptions.length > 0
+                  ? `Daftar golongan dari RAB ${sourceRab.bulan} ${sourceRab.tahun}. Tidak ditampilkan pada surat PDF.`
+                  : 'Khusus pengelompokan menu Rekap, tidak dicetak di surat PDF.'}
+              </p>
+            </div>
+          )}
 
           {/* Keterangan */}
           <div className="space-y-1">

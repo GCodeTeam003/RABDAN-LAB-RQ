@@ -91,22 +91,26 @@ export async function fetchSharedData(): Promise<{
   transaksiList: TransaksiRecord[];
   sheetConfig?: any;
 }> {
-  // Always query centralized server config to guarantee latest sheetConfig
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  // Query centralized server config when online to guarantee latest sheetConfig
   let serverConfig: any = null;
   let serverData: any = null;
-  try {
-    const res = await fetchWithRetry('/api/data', undefined, 1, 5000);
-    if (res.ok) {
-      serverData = await res.json();
-      if (serverData?.ok && serverData.sheetConfig) {
-        serverConfig = serverData.sheetConfig;
+  if (!isBrowserOffline) {
+    try {
+      const res = await fetchWithRetry('/api/data', undefined, 1, 5000);
+      if (res.ok) {
+        serverData = await res.json();
+        if (serverData?.ok && serverData.sheetConfig) {
+          serverConfig = serverData.sheetConfig;
+        }
       }
+    } catch (e) {
+      console.warn('Server fetch notice:', e);
     }
-  } catch (e) {
-    console.warn('Server fetch notice:', e);
   }
 
-  // 1. Try fetching from Cloud Firestore
+  // 1. Try fetching from Cloud Firestore (automatically uses persistent local cache if offline)
   try {
     const firestoreData = await getFirestoreAllData();
     const resolvedConfig = firestoreData.sheetConfig || serverConfig;
@@ -130,7 +134,7 @@ export async function fetchSharedData(): Promise<{
       sheetConfig: resolvedConfig,
     };
   } catch (err) {
-    console.warn('Firestore fetch notice, trying server fallback:', err);
+    console.warn('Firestore fetch notice, trying server/local fallback:', err);
   }
 
   // 2. Fallback to centralized server API

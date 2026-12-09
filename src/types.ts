@@ -33,6 +33,7 @@ export interface TransaksiRecord {
   keterangan: string;
   masuk: number;
   keluar: number;
+  tag?: string;
   createdAt?: string;
 }
 

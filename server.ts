@@ -246,6 +246,7 @@ app.post('/api/transaksi', async (req: Request, res: Response) => {
   const newTrx = {
     ...trx,
     id: trx.id || 'trx-' + Date.now(),
+    tag: String(trx.tag || '').trim().slice(0, 150),
     createdAt: trx.createdAt || new Date().toISOString(),
   };
 
@@ -317,6 +318,7 @@ app.put('/api/transaksi/:id', async (req: Request, res: Response) => {
     ...oldTrx,
     ...updated,
     id,
+    tag: String(updated.tag ?? oldTrx.tag ?? '').trim().slice(0, 150),
     updatedAt: new Date().toISOString(),
   };
   db.transaksiList[idx] = savedTrx;

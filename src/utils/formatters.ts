@@ -154,6 +154,31 @@ export function formatTanggalIndonesia(isoDateStr: string): string {
 }
 
 /**
+ * Returns today's date in YYYY-MM-DD using the user's local timezone (avoids UTC day lag).
+ */
+export function getLocalTodayISO(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Normalizes a date string (e.g. "2026-11-2" or "2026/11/02") into YYYY-MM-DD for <input type="date">
+ * without resetting valid dates to today.
+ */
+export function normalizeISODateInput(rawDate: string | null | undefined): string {
+  const clean = String(rawDate || '').trim();
+  if (!clean) return '';
+  const match = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (match) {
+    const [, y, m, d] = match;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+  return clean;
+}
+
+/**
  * Format city and ISO date string for official letter heading/signature:
  * e.g. "Kibang Budi Jaya, 8 November 2026"
  */

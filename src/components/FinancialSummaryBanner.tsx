@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { LABRecord, TransaksiRecord } from '../types';
 import { formatRupiah } from '../utils/formatters';
+import { sortRecordsByPeriodDesc, getNewestLAB } from '../utils/rekapTag';
 import {
   Wallet,
   ArrowDownLeft,
@@ -24,22 +25,39 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
   activeLabId,
   onSelectLabId,
 }) => {
-  // Mode: specific lab ID or 'all'
+  const sortedLabs = useMemo(() => sortRecordsByPeriodDesc(labList), [labList]);
+  const newestLab = useMemo(() => getNewestLAB(labList), [labList]);
+  const hasUserSelectedRef = useRef<boolean>(Boolean(activeLabId));
+
+  // Mode: specific lab ID (defaults to newest LAB) or 'all'
   const [selectedId, setSelectedId] = useState<string>(() => {
     if (activeLabId) return activeLabId;
-    return labList.length > 0 ? labList[0].id : 'all';
+    return newestLab ? newestLab.id : 'all';
   });
 
-  // Keep in sync with incoming props
-  React.useEffect(() => {
+  // Keep synced with newest LAB unless user explicitly selected another period
+  useEffect(() => {
     if (activeLabId) {
       setSelectedId(activeLabId);
-    } else if (labList.length > 0 && selectedId === 'all') {
-      setSelectedId(labList[0].id);
+      hasUserSelectedRef.current = true;
+      return;
     }
-  }, [activeLabId, labList]);
+
+    if (sortedLabs.length === 0) {
+      setSelectedId('all');
+      return;
+    }
+
+    const stillExists = selectedId === 'all' || sortedLabs.some((l) => l.id === selectedId);
+    if (!hasUserSelectedRef.current || !stillExists) {
+      if (newestLab && selectedId !== newestLab.id) {
+        setSelectedId(newestLab.id);
+      }
+    }
+  }, [activeLabId, sortedLabs, newestLab, selectedId]);
 
   const handlePeriodChange = (id: string) => {
+    hasUserSelectedRef.current = true;
     setSelectedId(id);
     if (onSelectLabId) {
       onSelectLabId(id);
@@ -47,7 +65,7 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
   };
 
   // If no LAB exists yet
-  if (labList.length === 0) {
+  if (sortedLabs.length === 0) {
     return (
       <div className="mb-4 sm:mb-5 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border border-emerald-200 shadow-xs flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -59,7 +77,7 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
               Ringkasan Kas Keuangan Real-time
             </div>
             <p className="text-[11px] text-slate-500">
-              Buat LAB pertama di tab &quot;LAB&quot; untuk mengaktifkan pemantauan saldo kas otomatis.
+              Buat LAB pertama di tab &quot;Surat&quot; untuk mengaktifkan pemantauan saldo kas otomatis.
             </p>
           </div>
         </div>
@@ -82,15 +100,15 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
 
   if (selectedId === 'all') {
     // Cumulative across all LABs
-    saldoAwal = labList.reduce((acc, l) => acc + (Number(l.saldoAwal) || 0), 0);
+    saldoAwal = sortedLabs.reduce((acc, l) => acc + (Number(l.saldoAwal) || 0), 0);
     totalMasuk = transaksiList.reduce((acc, t) => acc + (Number(t.masuk) || 0), 0);
     totalKeluar = transaksiList.reduce((acc, t) => acc + (Number(t.keluar) || 0), 0);
     saldoAkhir = saldoAwal + totalMasuk - totalKeluar;
     trxCount = transaksiList.length;
     periodLabel = 'Akumulasi Keseluruhan LAB';
-    periodSub = `${labList.length} Periode LAB Aktif`;
+    periodSub = `${sortedLabs.length} Periode LAB Aktif`;
   } else {
-    const currentLab = labList.find((l) => l.id === selectedId) || labList[0];
+    const currentLab = sortedLabs.find((l) => l.id === selectedId) || sortedLabs[0];
     const labTrx = transaksiList.filter((t) => t.idLAB === currentLab.id);
 
     saldoAwal = Number(currentLab.saldoAwal) || 0;
@@ -126,7 +144,7 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
             onChange={(e) => handlePeriodChange(e.target.value)}
             className="text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-xl px-2.5 py-1 shadow-2xs hover:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
           >
-            {labList.map((l) => (
+            {sortedLabs.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.bulan} {l.tahun} ({l.nomor})
               </option>
@@ -147,7 +165,7 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
             </div>
           </div>
           <div
-            className={`mt-1 font-bold text-xs sm:text-sm truncate tabular-nums ${
+            className={`mt-1 font-bold text-xs sm:text-[11px] truncate tabular-nums ${
               saldoAwal < 0 ? 'text-rose-700' : 'text-slate-900'
             }`}
             title={formatRupiah(saldoAwal)}
@@ -165,7 +183,7 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
               <ArrowDownLeft className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1 font-bold text-emerald-700 text-xs sm:text-sm truncate" title={formatRupiah(totalMasuk)}>
+          <div className="mt-1 font-bold text-emerald-700 text-xs sm:text-[11px] truncate tabular-nums" title={formatRupiah(totalMasuk)}>
             +{formatRupiah(totalMasuk)}
           </div>
           <span className="text-[10px] text-emerald-600/80 mt-0.5 truncate">Infaq &amp; Donasi</span>
@@ -179,7 +197,7 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
               <ArrowUpRight className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1 font-bold text-rose-700 text-xs sm:text-sm truncate" title={formatRupiah(totalKeluar)}>
+          <div className="mt-1 font-bold text-rose-700 text-xs sm:text-[11px] truncate tabular-nums" title={formatRupiah(totalKeluar)}>
             -{formatRupiah(totalKeluar)}
           </div>
           <span className="text-[10px] text-rose-600/80 mt-0.5 truncate">Belanja Operasional</span>
@@ -208,7 +226,7 @@ export const FinancialSummaryBanner: React.FC<FinancialSummaryBannerProps> = ({
             </div>
           </div>
           <div
-            className={`mt-1 font-black text-sm sm:text-base tracking-tight truncate tabular-nums ${
+            className={`mt-1 font-black text-sm sm:text-xs tracking-tight truncate tabular-nums ${
               saldoAkhir < 0 ? 'text-rose-200' : 'text-white'
             }`}
             title={formatRupiah(saldoAkhir)}

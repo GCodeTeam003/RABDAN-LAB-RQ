@@ -3,11 +3,20 @@ import {
   doc,
   setDoc,
   getDoc,
+  getDocFromCache,
   getDocs,
+  getDocsFromCache,
   deleteDoc,
   onSnapshot,
+  query,
+  limit,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  db,
+  handleFirestoreError,
+  OperationType,
+  isFirestoreOfflineOrUnavailableError,
+} from '../lib/firebase';
 import { LABRecord, RABRecord, TransaksiRecord } from '../types';
 import { computeLABRecord } from '../utils/formatters';
 
@@ -16,6 +25,8 @@ export const TRANSAKSI_COLLECTION = 'transaksi';
 export const RAB_COLLECTION = 'rab';
 export const SETTINGS_COLLECTION = 'settings';
 export const SHEET_CONFIG_DOC_ID = 'sheet_config';
+
+const COLLECTION_QUERY_LIMIT = 2000;
 
 export interface SheetConfigData {
   spreadsheetName?: string;
@@ -42,6 +53,7 @@ export async function saveFirestoreSheetConfig(config: SheetConfigData): Promise
     }
     await setDoc(docRef, payload, { merge: true });
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `${SETTINGS_COLLECTION}/${SHEET_CONFIG_DOC_ID}`);
   }
 }
@@ -58,9 +70,53 @@ export async function getFirestoreSheetConfig(): Promise<SheetConfigData | null>
     }
     return null;
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) {
+      try {
+        const cached = await getDocFromCache(docRef);
+        return cached.exists() ? (cached.data() as SheetConfigData) : null;
+      } catch {
+        return null;
+      }
+    }
     handleFirestoreError(err, OperationType.GET, `${SETTINGS_COLLECTION}/${SHEET_CONFIG_DOC_ID}`);
     return null;
   }
+}
+
+async function getFirestoreCachedAllData(): Promise<{
+  labList: LABRecord[];
+  rabList: RABRecord[];
+  transaksiList: TransaksiRecord[];
+  sheetConfig?: SheetConfigData;
+} | null> {
+  const [labSnap, rabSnap, trxSnap, configSnap] = await Promise.all([
+    getDocsFromCache(query(collection(db, LAB_COLLECTION), limit(COLLECTION_QUERY_LIMIT))).catch(() => null),
+    getDocsFromCache(query(collection(db, RAB_COLLECTION), limit(COLLECTION_QUERY_LIMIT))).catch(() => null),
+    getDocsFromCache(query(collection(db, TRANSAKSI_COLLECTION), limit(COLLECTION_QUERY_LIMIT))).catch(() => null),
+    getDocFromCache(doc(db, SETTINGS_COLLECTION, SHEET_CONFIG_DOC_ID)).catch(() => null),
+  ]);
+
+  const hasAnyCache = Boolean(
+    (labSnap && labSnap.docs.length > 0) ||
+      (rabSnap && rabSnap.docs.length > 0) ||
+      (trxSnap && trxSnap.docs.length > 0) ||
+      (configSnap && configSnap.exists())
+  );
+
+  if (!hasAnyCache) {
+    return null;
+  }
+
+  const rawLabList = labSnap ? labSnap.docs.map((d) => ({ id: d.id, ...d.data() } as LABRecord)) : [];
+  const rabList = rabSnap ? rabSnap.docs.map((d) => ({ id: d.id, ...d.data() } as RABRecord)) : [];
+  const transaksiList = trxSnap
+    ? trxSnap.docs.map((d) => ({ id: d.id, ...d.data() } as TransaksiRecord))
+    : [];
+  const labList = rawLabList.map((l) => computeLABRecord(l, transaksiList));
+  const sheetConfig =
+    configSnap && configSnap.exists() ? (configSnap.data() as SheetConfigData) : undefined;
+
+  return { labList, rabList, transaksiList, sheetConfig };
 }
 
 /**
@@ -72,12 +128,28 @@ export async function getFirestoreAllData(): Promise<{
   transaksiList: TransaksiRecord[];
   sheetConfig?: SheetConfigData;
 }> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    const cached = await getFirestoreCachedAllData();
+    if (cached) return cached;
+    throw new Error('FIRESTORE_OFFLINE_UNAVAILABLE');
+  }
+
+  const labQuery = query(collection(db, LAB_COLLECTION), limit(COLLECTION_QUERY_LIMIT));
+  const rabQuery = query(collection(db, RAB_COLLECTION), limit(COLLECTION_QUERY_LIMIT));
+  const trxQuery = query(collection(db, TRANSAKSI_COLLECTION), limit(COLLECTION_QUERY_LIMIT));
+  const configRef = doc(db, SETTINGS_COLLECTION, SHEET_CONFIG_DOC_ID);
+
   try {
     const [labSnap, rabSnap, trxSnap, configSnap] = await Promise.all([
-      getDocs(collection(db, LAB_COLLECTION)),
-      getDocs(collection(db, RAB_COLLECTION)),
-      getDocs(collection(db, TRANSAKSI_COLLECTION)),
-      getDoc(doc(db, SETTINGS_COLLECTION, SHEET_CONFIG_DOC_ID)),
+      getDocs(labQuery),
+      getDocs(rabQuery),
+      getDocs(trxQuery),
+      getDoc(configRef).catch((configErr) => {
+        if (isFirestoreOfflineOrUnavailableError(configErr)) {
+          return getDocFromCache(configRef).catch(() => null);
+        }
+        throw configErr;
+      }),
     ]);
 
     const rawLabList = labSnap.docs.map((d) => ({ id: d.id, ...d.data() } as LABRecord));
@@ -86,10 +158,18 @@ export async function getFirestoreAllData(): Promise<{
       (d) => ({ id: d.id, ...d.data() } as TransaksiRecord)
     );
     const labList = rawLabList.map((l) => computeLABRecord(l, transaksiList));
-    const sheetConfig = configSnap.exists() ? (configSnap.data() as SheetConfigData) : undefined;
+    const sheetConfig =
+      configSnap && configSnap.exists() ? (configSnap.data() as SheetConfigData) : undefined;
 
     return { labList, rabList, transaksiList, sheetConfig };
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) {
+      const cached = await getFirestoreCachedAllData();
+      if (cached) {
+        return cached;
+      }
+      throw new Error('FIRESTORE_OFFLINE_UNAVAILABLE');
+    }
     handleFirestoreError(err, OperationType.GET, 'all_collections');
     return { labList: [], rabList: [], transaksiList: [] };
   }
@@ -110,8 +190,12 @@ export function subscribeToFirestoreData(
   let currentRab: RABRecord[] = [];
   let currentTrx: TransaksiRecord[] = [];
   let currentConfig: SheetConfigData | undefined = undefined;
+  let hasLab = false;
+  let hasRab = false;
+  let hasTrx = false;
 
   const triggerUpdate = () => {
+    if (!hasLab || !hasRab || !hasTrx) return;
     const computedLabs = currentLab.map((l) => computeLABRecord(l, currentTrx));
     onUpdate({
       labList: computedLabs,
@@ -121,37 +205,42 @@ export function subscribeToFirestoreData(
     });
   };
 
+  const handleListenerError = (error: unknown, path: string) => {
+    if (isFirestoreOfflineOrUnavailableError(error)) {
+      console.warn(`Firestore listener (${path}) sedang offline/menunggu koneksi.`);
+      return;
+    }
+    handleFirestoreError(error, OperationType.GET, path);
+  };
+
   const unsubLab = onSnapshot(
-    collection(db, LAB_COLLECTION),
+    query(collection(db, LAB_COLLECTION), limit(COLLECTION_QUERY_LIMIT)),
     (snap) => {
       currentLab = snap.docs.map((d) => ({ id: d.id, ...d.data() } as LABRecord));
+      hasLab = true;
       triggerUpdate();
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, LAB_COLLECTION);
-    }
+    (error) => handleListenerError(error, LAB_COLLECTION)
   );
 
   const unsubRab = onSnapshot(
-    collection(db, RAB_COLLECTION),
+    query(collection(db, RAB_COLLECTION), limit(COLLECTION_QUERY_LIMIT)),
     (snap) => {
       currentRab = snap.docs.map((d) => ({ id: d.id, ...d.data() } as RABRecord));
+      hasRab = true;
       triggerUpdate();
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, RAB_COLLECTION);
-    }
+    (error) => handleListenerError(error, RAB_COLLECTION)
   );
 
   const unsubTrx = onSnapshot(
-    collection(db, TRANSAKSI_COLLECTION),
+    query(collection(db, TRANSAKSI_COLLECTION), limit(COLLECTION_QUERY_LIMIT)),
     (snap) => {
       currentTrx = snap.docs.map((d) => ({ id: d.id, ...d.data() } as TransaksiRecord));
+      hasTrx = true;
       triggerUpdate();
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, TRANSAKSI_COLLECTION);
-    }
+    (error) => handleListenerError(error, TRANSAKSI_COLLECTION)
   );
 
   const unsubConfig = onSnapshot(
@@ -162,9 +251,7 @@ export function subscribeToFirestoreData(
         triggerUpdate();
       }
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.GET, `${SETTINGS_COLLECTION}/${SHEET_CONFIG_DOC_ID}`);
-    }
+    (error) => handleListenerError(error, `${SETTINGS_COLLECTION}/${SHEET_CONFIG_DOC_ID}`)
   );
 
   return () => {
@@ -211,6 +298,7 @@ export async function saveFirestoreLAB(lab: LABRecord): Promise<void> {
       rekapMergeGroups: cleanGroups,
     });
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `${LAB_COLLECTION}/${lab.id}`);
   }
 }
@@ -227,9 +315,11 @@ export async function saveFirestoreTransaksi(trx: TransaksiRecord): Promise<void
       keterangan: trx.keterangan || '',
       masuk: Number(trx.masuk) || 0,
       keluar: Number(trx.keluar) || 0,
+      tag: String(trx.tag || '').trim().slice(0, 150),
       createdAt: trx.createdAt || new Date().toISOString(),
     });
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `${TRANSAKSI_COLLECTION}/${trx.id}`);
   }
 }
@@ -270,6 +360,7 @@ export async function saveFirestoreRAB(rab: RABRecord): Promise<void> {
       createdAt: String(rab.createdAt || new Date().toISOString()).slice(0, 100),
     });
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) throw err;
     handleFirestoreError(err, OperationType.WRITE, `${RAB_COLLECTION}/${rab.id}`);
   }
 }
@@ -282,6 +373,7 @@ export async function deleteFirestoreTransaksi(id: string): Promise<void> {
   try {
     await deleteDoc(docRef);
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) throw err;
     handleFirestoreError(err, OperationType.DELETE, `${TRANSAKSI_COLLECTION}/${id}`);
   }
 }
@@ -294,6 +386,7 @@ export async function deleteFirestoreLAB(id: string): Promise<void> {
   try {
     await deleteDoc(docRef);
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) throw err;
     handleFirestoreError(err, OperationType.DELETE, `${LAB_COLLECTION}/${id}`);
   }
 }
@@ -306,6 +399,7 @@ export async function deleteFirestoreRAB(id: string): Promise<void> {
   try {
     await deleteDoc(docRef);
   } catch (err) {
+    if (isFirestoreOfflineOrUnavailableError(err)) throw err;
     handleFirestoreError(err, OperationType.DELETE, `${RAB_COLLECTION}/${id}`);
   }
 }
