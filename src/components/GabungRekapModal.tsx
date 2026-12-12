@@ -4,6 +4,11 @@ import { formatRupiah, formatTanggalIndonesia } from '../utils/formatters';
 import {
   buildMergedRekapRows,
   suggestDuplicateMergeGroups,
+  getTagMergeCandidates,
+  suggestTagMergeGroups,
+  getAvailableUngroupedTagLabels,
+  resolveMergeTagBucket,
+  TagMergeCandidate,
   getLabMonthDateOptions,
   buildLabCalendarMonths,
   isDateInLabPeriod,
@@ -12,6 +17,7 @@ import {
   X,
   Layers,
   Sparkles,
+  Tag,
   RotateCcw,
   Search,
   CheckSquare,
@@ -53,6 +59,8 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
   const [customKeterangan, setCustomKeterangan] = useState<string>('');
   const [customTanggal, setCustomTanggal] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedTagFilter, setSelectedTagFilter] = useState<string>('ALL');
+  const [showTagCandidates, setShowTagCandidates] = useState<boolean>(true);
   const [activeView, setActiveView] = useState<'select' | 'preview'>('select');
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState<boolean>(false);
@@ -76,6 +84,8 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
       setCustomKeterangan('');
       setCustomTanggal('');
       setSearchQuery('');
+      setSelectedTagFilter('ALL');
+      setShowTagCandidates(true);
       setActiveView('select');
       setExpandedGroupId(null);
       setIsDatePickerOpen(false);
@@ -98,18 +108,34 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     return sortedLabTransactions.filter((t) => !groupedIdSet.has(t.id));
   }, [sortedLabTransactions, groupedIdSet]);
 
+  const availableTagFilters = useMemo(() => {
+    return getAvailableUngroupedTagLabels(ungroupedTransactions);
+  }, [ungroupedTransactions]);
+
   const filteredUngrouped = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return ungroupedTransactions;
-    return ungroupedTransactions.filter(
-      (t) =>
+    return ungroupedTransactions.filter((t) => {
+      const tagBucket = resolveMergeTagBucket(t);
+      if (selectedTagFilter !== 'ALL') {
+        if (!tagBucket || tagBucket.tagKey !== selectedTagFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
         (t.keterangan || '').toLowerCase().includes(q) ||
-        (t.tanggal || '').includes(q)
-    );
-  }, [ungroupedTransactions, searchQuery]);
+        (t.tanggal || '').includes(q) ||
+        (tagBucket?.tagLabel || '').toLowerCase().includes(q)
+      );
+    });
+  }, [ungroupedTransactions, searchQuery, selectedTagFilter]);
 
   const suggestedDuplicates = useMemo(() => {
     return suggestDuplicateMergeGroups(sortedLabTransactions, groups);
+  }, [sortedLabTransactions, groups]);
+
+  const tagMergeCandidates = useMemo(() => {
+    return getTagMergeCandidates(sortedLabTransactions, groups);
   }, [sortedLabTransactions, groups]);
 
   const rekapRows = useMemo(() => {
@@ -161,11 +187,20 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     }
 
     const firstKet = (nextSelected[0]?.keterangan || '').trim();
-    const allSame = nextSelected.every(
+    const allSameKet = nextSelected.every(
       (t) => (t.keterangan || '').trim().toLowerCase() === firstKet.toLowerCase()
     );
-    if (allSame && firstKet) {
+    const firstTagBucket = resolveMergeTagBucket(nextSelected[0]);
+    const allSameTag =
+      !!firstTagBucket &&
+      nextSelected.every(
+        (t) => resolveMergeTagBucket(t)?.tagKey === firstTagBucket.tagKey
+      );
+
+    if (allSameKet && firstKet) {
       setCustomKeterangan(`${firstKet} (${nextSelected.length}x)`);
+    } else if (allSameTag && firstTagBucket) {
+      setCustomKeterangan(`${firstTagBucket.tagLabel} (${nextSelected.length}x)`);
     } else {
       const uniqueNames = [
         ...new Set(nextSelected.map((t) => (t.keterangan || '').trim()).filter(Boolean)),
@@ -186,6 +221,35 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
     setSelectedIds([]);
     onNotify(
       `✨ ${suggestedDuplicates.length} kelompok transaksi dengan keterangan sama berhasil digabungkan di pratinjau Rekap!`,
+      'success'
+    );
+  };
+
+  const handleMergeAllByTag = () => {
+    const newTagGroups = suggestTagMergeGroups(sortedLabTransactions, groups);
+    if (newTagGroups.length === 0) {
+      onNotify('Tidak ada lagi tag/golongan dengan minimal 2 transaksi untuk digabungkan.', 'error');
+      return;
+    }
+    setGroups((prev) => [...prev, ...newTagGroups]);
+    setSelectedIds([]);
+    setSelectedTagFilter('ALL');
+    onNotify(
+      `🏷️ ${newTagGroups.length} kelompok berdasarkan tag/golongan berhasil digabungkan di pratinjau Rekap!`,
+      'success'
+    );
+  };
+
+  const handleMergeSingleTag = (candidate: TagMergeCandidate) => {
+    const newTagGroups = suggestTagMergeGroups(sortedLabTransactions, groups, [
+      candidate.bucketKey,
+    ]);
+    if (newTagGroups.length === 0) return;
+    setGroups((prev) => [...prev, ...newTagGroups]);
+    const mergedIdSet = new Set(candidate.members.map((m) => m.id));
+    setSelectedIds((prev) => prev.filter((id) => !mergedIdSet.has(id)));
+    onNotify(
+      `✅ ${candidate.members.length} transaksi tag "${candidate.tagLabel}" digabungkan menjadi "${candidate.suggestedKeterangan}"`,
       'success'
     );
   };
@@ -345,9 +409,22 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
 
                   <button
                     type="button"
+                    onClick={handleMergeAllByTag}
+                    disabled={tagMergeCandidates.length === 0}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-teal-600 hover:bg-teal-700 disabled:bg-slate-100 disabled:text-slate-400 text-white text-xs sm:text-sm font-bold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    <Tag className="w-4 h-4 shrink-0" />
+                    <span>
+                      Gabung per Tag
+                      {tagMergeCandidates.length > 0 ? ` (${tagMergeCandidates.length})` : ''}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleResetAll}
                     disabled={groups.length === 0}
-                    className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 border border-slate-300 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                    className="col-span-2 sm:col-span-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-700 border border-slate-300 text-xs sm:text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" />
                     <span>Reset Semua</span>
@@ -364,6 +441,79 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                   <span>Ringkas frame lampiran kuitansi PDF</span>
                 </label>
               </div>
+
+              {/* Per-Tag / Golongan Quick Merge List */}
+              {tagMergeCandidates.length > 0 && (
+                <div
+                  id="gabung-per-tag-panel"
+                  className="bg-white rounded-xl border border-teal-200 overflow-hidden"
+                >
+                  <div className="px-3.5 py-2.5 bg-teal-50/70 border-b border-teal-100 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Tag className="w-4 h-4 text-teal-700 shrink-0" />
+                      <span className="text-xs font-bold text-teal-950 truncate">
+                        Gabung per Tag / Golongan ({tagMergeCandidates.length})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowTagCandidates((v) => !v)}
+                      aria-expanded={showTagCandidates}
+                      className="text-xs font-semibold text-teal-800 hover:text-teal-950 inline-flex items-center gap-1 py-1 px-2 rounded-lg hover:bg-teal-100/70 cursor-pointer shrink-0"
+                    >
+                      <span>{showTagCandidates ? 'Tutup' : 'Pilih Tag'}</span>
+                      {showTagCandidates ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  {showTagCandidates && (
+                    <div className="divide-y divide-slate-100">
+                      {tagMergeCandidates.map((cand) => {
+                        const isMasuk = cand.totalMasuk > 0 && cand.totalKeluar === 0;
+                        return (
+                          <div
+                            key={cand.bucketKey}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50/70"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                                {cand.tagLabel}
+                              </div>
+                              <div className="text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 tabular-nums mt-0.5">
+                                <span>{cand.members.length} trx</span>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className={`font-semibold ${
+                                    isMasuk ? 'text-emerald-700' : 'text-rose-700'
+                                  }`}
+                                >
+                                  {isMasuk
+                                    ? `+${formatRupiah(cand.totalMasuk)}`
+                                    : `-${formatRupiah(cand.totalKeluar)}`}
+                                </span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleMergeSingleTag(cand)}
+                              aria-label={`Gabung golongan ${cand.tagLabel} (${cand.members.length} transaksi)`}
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-colors"
+                            >
+                              <Layers className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                              <span>Gabung</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Active Merge Groups */}
               {groups.length > 0 && (
@@ -405,23 +555,41 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                 </div>
               )}
 
-              {/* Search ungrouped */}
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari transaksi..."
-                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                />
+              {/* Search & Tag Filter */}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari keterangan, tag, atau tanggal..."
+                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+                {availableTagFilters.length > 0 && (
+                  <select
+                    id="gabung-tag-filter"
+                    aria-label="Filter transaksi berdasarkan tag atau golongan"
+                    value={selectedTagFilter}
+                    onChange={(e) => setSelectedTagFilter(e.target.value)}
+                    className="sm:w-48 min-h-[44px] px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 cursor-pointer"
+                  >
+                    <option value="ALL">Semua Tag / Golongan</option>
+                    {availableTagFilters.map((label) => (
+                      <option key={label.toLowerCase()} value={label.toLowerCase()}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {/* Instruction when selecting 0 or 1 */}
               {ungroupedTransactions.length >= 2 && selectedTransactions.length < 2 && (
                 <p className="text-xs text-slate-500 px-1">
                   {selectedTransactions.length === 0
-                    ? 'Centang minimal 2 transaksi untuk digabungkan.'
+                    ? 'Centang minimal 2 transaksi untuk digabungkan manual, atau gunakan Gabung per Tag di atas.'
                     : 'Pilih 1 transaksi lagi untuk mulai menggabungkan.'}
                 </p>
               )}
@@ -437,6 +605,7 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                   {filteredUngrouped.map((trx) => {
                     const isChecked = selectedIds.includes(trx.id);
                     const isMasuk = Number(trx.masuk) > 0;
+                    const tagBucket = resolveMergeTagBucket(trx);
                     return (
                       <button
                         key={trx.id}
@@ -456,8 +625,16 @@ export const GabungRekapModal: React.FC<GabungRekapModalProps> = ({
                             <span className="text-xs sm:text-sm font-semibold text-slate-900 block truncate">
                               {trx.keterangan}
                             </span>
-                            <span className="text-[11px] sm:text-xs text-slate-500 block mt-0.5">
-                              {formatTanggalIndonesia(trx.tanggal)}
+                            <span className="text-[11px] sm:text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 mt-0.5">
+                              <span>{formatTanggalIndonesia(trx.tanggal)}</span>
+                              {tagBucket && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-semibold text-teal-700">
+                                    {tagBucket.tagLabel}
+                                  </span>
+                                </>
+                              )}
                             </span>
                           </div>
                         </div>

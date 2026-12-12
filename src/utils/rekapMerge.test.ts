@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildMergedRekapRows,
   suggestDuplicateMergeGroups,
+  getTagMergeCandidates,
+  suggestTagMergeGroups,
+  getAvailableUngroupedTagLabels,
   formatCompactDateDisplay,
   getLabMonthDateOptions,
   buildLabCalendarMonths,
@@ -192,4 +195,69 @@ test('groupAndDecorateRiwayatTransactions places merged transactions adjacently 
   // Unmerged transaction has null mergeInfo
   assert.equal(decorated[4].trx.id, 't3');
   assert.equal(decorated[4].mergeInfo, null);
+});
+
+test('getTagMergeCandidates & suggestTagMergeGroups group distinct descriptions sharing the same Tag/Golongan and auto-tag income as Anggaran', () => {
+  const taggedTrx: TransaksiRecord[] = [
+    { id: 'a1', idLAB: 'lab1', tanggal: '2026-11-01', keterangan: 'Dana Yayasan Tahap 1', masuk: 5000000, keluar: 0 },
+    { id: 'a2', idLAB: 'lab1', tanggal: '2026-11-15', keterangan: 'Donasi Bulanan', masuk: 2000000, keluar: 0 },
+    { id: 'd1', idLAB: 'lab1', tanggal: '2026-11-02', keterangan: 'Beli Beras 20kg', masuk: 0, keluar: 320000, tag: 'Belanja Dapur' },
+    { id: 'd2', idLAB: 'lab1', tanggal: '2026-11-09', keterangan: 'Beli Telur & Minyak', masuk: 0, keluar: 280000, tag: 'belanja dapur' },
+    { id: 'd3', idLAB: 'lab1', tanggal: '2026-11-16', keterangan: 'Sayur & Bumbu', masuk: 0, keluar: 150000, tag: 'Belanja Dapur' },
+    { id: 'o1', idLAB: 'lab1', tanggal: '2026-11-05', keterangan: 'Token Listrik', masuk: 0, keluar: 250000, tag: 'Operasional' },
+    { id: 'o2', idLAB: 'lab1', tanggal: '2026-11-12', keterangan: 'Galon Air Minum', masuk: 0, keluar: 40000, tag: 'Operasional' },
+    // Single tagged expense should not be offered as a merge group (< 2)
+    { id: 's1', idLAB: 'lab1', tanggal: '2026-11-18', keterangan: 'Servis AC', masuk: 0, keluar: 175000, tag: 'Perawatan' },
+    // Untagged expenses must NOT be merged blindly together
+    { id: 'u1', idLAB: 'lab1', tanggal: '2026-11-20', keterangan: 'Fotokopi Soal', masuk: 0, keluar: 30000 },
+    { id: 'u2', idLAB: 'lab1', tanggal: '2026-11-22', keterangan: 'Beli Spidol', masuk: 0, keluar: 25000 },
+  ];
+
+  const candidates = getTagMergeCandidates(taggedTrx);
+  assert.equal(candidates.length, 3);
+
+  const dapurCand = candidates.find((c) => c.tagKey === 'belanja dapur');
+  assert.ok(dapurCand);
+  assert.equal(dapurCand.members.length, 3);
+  assert.equal(dapurCand.totalKeluar, 750000);
+  assert.equal(dapurCand.suggestedKeterangan, 'Belanja Dapur (3x)');
+
+  const opCand = candidates.find((c) => c.tagKey === 'operasional');
+  assert.ok(opCand);
+  assert.equal(opCand.members.length, 2);
+  assert.equal(opCand.totalKeluar, 290000);
+
+  const anggaranCand = candidates.find((c) => c.tagKey === 'anggaran');
+  assert.ok(anggaranCand);
+  assert.equal(anggaranCand.isAutoIncome, true);
+  assert.equal(anggaranCand.totalMasuk, 7000000);
+  assert.equal(anggaranCand.suggestedKeterangan, 'Anggaran (2x)');
+
+  // Selective merge for just Belanja Dapur
+  const dapurOnlyGroups = suggestTagMergeGroups(taggedTrx, [], [dapurCand.bucketKey]);
+  assert.equal(dapurOnlyGroups.length, 1);
+  assert.equal(dapurOnlyGroups[0].keterangan, 'Belanja Dapur (3x)');
+  assert.deepEqual(dapurOnlyGroups[0].transaksiIds, ['d1', 'd2', 'd3']);
+
+  // Remaining candidates exclude already grouped IDs
+  const remainingCandidates = getTagMergeCandidates(taggedTrx, dapurOnlyGroups);
+  assert.equal(remainingCandidates.length, 2);
+  assert.ok(!remainingCandidates.some((c) => c.tagKey === 'belanja dapur'));
+
+  // Merging all tag candidates preserves exact Masuk, Keluar, and Saldo Akhir
+  const allTagGroups = suggestTagMergeGroups(taggedTrx, []);
+  assert.equal(allTagGroups.length, 3);
+
+  const unmerged = buildMergedRekapRows(taggedTrx, [], 100000);
+  const merged = buildMergedRekapRows(taggedTrx, allTagGroups, 100000);
+  // 10 transactions -> 3 merged groups + 3 unmerged singles (s1, u1, u2) = 6 rows
+  assert.equal(merged.length, 6);
+  assert.equal(
+    merged[merged.length - 1].runningSaldo,
+    unmerged[unmerged.length - 1].runningSaldo
+  );
+
+  // Available ungrouped tag labels list
+  const labels = getAvailableUngroupedTagLabels(taggedTrx);
+  assert.deepEqual(labels, ['Anggaran', 'Belanja Dapur', 'Operasional', 'Perawatan']);
 });

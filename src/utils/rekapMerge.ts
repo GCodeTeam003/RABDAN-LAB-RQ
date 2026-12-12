@@ -407,6 +407,168 @@ export function suggestDuplicateMergeGroups(
   return newGroups;
 }
 
+export interface TagMergeCandidate {
+  bucketKey: string;
+  tagKey: string;
+  tagLabel: string;
+  direction: 'masuk' | 'keluar' | 'mixed';
+  isAutoIncome: boolean;
+  members: TransaksiRecord[];
+  totalMasuk: number;
+  totalKeluar: number;
+  suggestedKeterangan: string;
+}
+
+export function resolveMergeTagBucket(trx: TransaksiRecord): {
+  tagKey: string;
+  tagLabel: string;
+  isAutoIncome: boolean;
+} | null {
+  const rawTag = String(trx.tag || '').trim();
+  if (rawTag.length > 0) {
+    return {
+      tagKey: rawTag.toLowerCase(),
+      tagLabel: rawTag,
+      isAutoIncome: false,
+    };
+  }
+
+  const masuk = Math.round(Number(trx.masuk) || 0);
+  const keluar = Math.round(Number(trx.keluar) || 0);
+  if (masuk > 0 && keluar <= 0) {
+    return {
+      tagKey: 'anggaran',
+      tagLabel: 'Anggaran',
+      isAutoIncome: true,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Finds ungrouped transaction clusters sharing the same Tag/Golongan (and cash direction)
+ * with at least 2 transactions so the user can merge by Tag/Golongan in 1 click.
+ * Untagged expenses are excluded to avoid blindly merging unrelated expenses.
+ */
+export function getTagMergeCandidates(
+  transactions: TransaksiRecord[],
+  existingGroups: RekapMergeGroup[] = []
+): TagMergeCandidate[] {
+  const alreadyGroupedIds = new Set<string>();
+  (existingGroups || []).forEach((g) => {
+    (g.transaksiIds || []).forEach((id) => alreadyGroupedIds.add(id));
+  });
+
+  const sortedTrx = [...(transactions || [])].sort((a, b) =>
+    (a.tanggal || '').localeCompare(b.tanggal || '')
+  );
+
+  const buckets = new Map<
+    string,
+    {
+      tagKey: string;
+      tagLabel: string;
+      direction: 'masuk' | 'keluar' | 'mixed';
+      isAutoIncome: boolean;
+      members: TransaksiRecord[];
+    }
+  >();
+
+  sortedTrx.forEach((trx) => {
+    if (!trx.id || alreadyGroupedIds.has(trx.id)) return;
+    const tagBucket = resolveMergeTagBucket(trx);
+    if (!tagBucket) return;
+
+    const masuk = Number(trx.masuk) || 0;
+    const keluar = Number(trx.keluar) || 0;
+    const direction: 'masuk' | 'keluar' | 'mixed' =
+      masuk > 0 && keluar === 0 ? 'masuk' : keluar > 0 && masuk === 0 ? 'keluar' : 'mixed';
+    const bucketKey = `${direction}::${tagBucket.tagKey}`;
+
+    const existing = buckets.get(bucketKey);
+    if (existing) {
+      existing.members.push(trx);
+    } else {
+      buckets.set(bucketKey, {
+        tagKey: tagBucket.tagKey,
+        tagLabel: tagBucket.tagLabel,
+        direction,
+        isAutoIncome: tagBucket.isAutoIncome,
+        members: [trx],
+      });
+    }
+  });
+
+  const candidates: TagMergeCandidate[] = [];
+  buckets.forEach((entry, bucketKey) => {
+    if (entry.members.length < 2) return;
+    const totalMasuk = entry.members.reduce((sum, t) => sum + (Number(t.masuk) || 0), 0);
+    const totalKeluar = entry.members.reduce((sum, t) => sum + (Number(t.keluar) || 0), 0);
+    candidates.push({
+      bucketKey,
+      tagKey: entry.tagKey,
+      tagLabel: entry.tagLabel,
+      direction: entry.direction,
+      isAutoIncome: entry.isAutoIncome,
+      members: entry.members,
+      totalMasuk,
+      totalKeluar,
+      suggestedKeterangan: `${entry.tagLabel} (${entry.members.length}x)`,
+    });
+  });
+
+  candidates.sort((a, b) => {
+    const activityA = a.totalKeluar + a.totalMasuk;
+    const activityB = b.totalKeluar + b.totalMasuk;
+    if (activityB !== activityA) return activityB - activityA;
+    return a.tagLabel.localeCompare(b.tagLabel, 'id');
+  });
+
+  return candidates;
+}
+
+/**
+ * Generates RekapMergeGroup entries grouped by Tag/Golongan (optionally restricted to specific bucketKeys).
+ */
+export function suggestTagMergeGroups(
+  transactions: TransaksiRecord[],
+  existingGroups: RekapMergeGroup[] = [],
+  targetBucketKeys?: string[]
+): RekapMergeGroup[] {
+  const candidates = getTagMergeCandidates(transactions, existingGroups);
+  const targetSet =
+    Array.isArray(targetBucketKeys) && targetBucketKeys.length > 0
+      ? new Set(targetBucketKeys)
+      : null;
+
+  const filtered = targetSet
+    ? candidates.filter((c) => targetSet.has(c.bucketKey))
+    : candidates;
+
+  const baseTs = Date.now();
+  return filtered.map((candidate, idx) => ({
+    id: `grp-tag-${baseTs}-${idx + 1}-${Math.random().toString(36).slice(2, 5)}`,
+    keterangan: candidate.suggestedKeterangan,
+    transaksiIds: candidate.members.map((m) => m.id),
+  }));
+}
+
+/**
+ * Lists unique Tag/Golongan labels present on ungrouped transactions for quick filtering.
+ */
+export function getAvailableUngroupedTagLabels(transactions: TransaksiRecord[]): string[] {
+  const seen = new Map<string, string>();
+  (transactions || []).forEach((trx) => {
+    const bucket = resolveMergeTagBucket(trx);
+    if (!bucket) return;
+    if (!seen.has(bucket.tagKey)) {
+      seen.set(bucket.tagKey, bucket.tagLabel);
+    }
+  });
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, 'id'));
+}
+
 export interface MergeGroupColor {
   name: string;
   hex: string;
